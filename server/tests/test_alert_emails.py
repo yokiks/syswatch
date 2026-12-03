@@ -102,3 +102,37 @@ def test_offline_computer_is_emailed(tmp_path):
     [email] = _sent(settings)
     assert email["subject"] == "[SysWatch] Critical: Monitor offline on LAB-PC-02"
     assert "Offline for: 3 minutes" in email["message"]
+
+
+def _enable_weekly(settings, enabled=True):
+    connection = sqlite3.connect(settings.database_path)
+    connection.execute("UPDATE notification_preferences SET weekly_summary_enabled = ?", (int(enabled),))
+    connection.commit()
+    connection.close()
+
+
+def test_weekly_summary_is_sent_once_per_week(tmp_path):
+    from app.weekly_summary import send_due_weekly_summaries
+
+    settings, machine_id = _setup(tmp_path, email_alerts=False)
+    _open_cpu_alert(settings, machine_id)  # a busy computer with an open alert
+    _enable_weekly(settings)
+
+    assert send_due_weekly_summaries(settings) == 1
+    [email] = _sent(settings)
+    assert email["recipient"] == "owner@example.com"
+    assert email["subject"] == "[SysWatch] Weekly summary: 1 computer: 0 healthy, 1 needs attention."
+    assert "LAB-PC-02: needs attention (1 open alert, CPU averaged 96%)" in email["message"]
+    assert "Busiest computer: LAB-PC-02 (CPU averaged 96%, peak 99%)." in email["message"]
+    assert "Alerts this week: 1." in email["message"]
+
+    # Not again until 7 days have passed.
+    assert send_due_weekly_summaries(settings) == 0
+
+
+def test_weekly_summary_only_when_turned_on(tmp_path):
+    from app.weekly_summary import send_due_weekly_summaries
+
+    settings, _ = _setup(tmp_path)
+    assert send_due_weekly_summaries(settings) == 0
+    assert _sent(settings) == []

@@ -116,6 +116,7 @@ CREATE TABLE IF NOT EXISTS notification_preferences (
     notify_critical INTEGER NOT NULL DEFAULT 1,
     notify_warning INTEGER NOT NULL DEFAULT 0,
     email_alerts_enabled INTEGER NOT NULL DEFAULT 0,
+    weekly_summary_enabled INTEGER NOT NULL DEFAULT 0,
     updated_at TEXT NOT NULL,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
@@ -272,6 +273,13 @@ CREATE TABLE IF NOT EXISTS alert_emails (
     sent_at TEXT NOT NULL,
     FOREIGN KEY (alert_id) REFERENCES alerts(id) ON DELETE CASCADE
 );
+
+-- When each user last received the weekly health summary email.
+CREATE TABLE IF NOT EXISTS summary_emails (
+    user_id INTEGER PRIMARY KEY,
+    last_sent_at TEXT NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
 """
 
 POSTGRES_SCHEMA = SCHEMA.replace(
@@ -313,10 +321,11 @@ def initialize_database(database_path: DatabaseTarget) -> None:
             connection.execute(
                 "ALTER TABLE metric_samples ADD COLUMN IF NOT EXISTS processes_json TEXT"
             )
-            connection.execute(
-                "ALTER TABLE notification_preferences "
-                "ADD COLUMN IF NOT EXISTS email_alerts_enabled INTEGER NOT NULL DEFAULT 0"
-            )
+            for column in ("email_alerts_enabled", "weekly_summary_enabled"):
+                connection.execute(
+                    "ALTER TABLE notification_preferences "
+                    f"ADD COLUMN IF NOT EXISTS {column} INTEGER NOT NULL DEFAULT 0"
+                )
             for column_definition in (
                 "disk_read_bytes BIGINT",
                 "disk_write_bytes BIGINT",
@@ -662,6 +671,7 @@ def get_notification_preferences(
             "notify_critical": bool(row["notify_critical"]),
             "notify_warning": bool(row["notify_warning"]),
             "email_alerts_enabled": bool(row["email_alerts_enabled"]),
+            "weekly_summary_enabled": bool(row["weekly_summary_enabled"]),
             "updated_at": row["updated_at"],
         }
 
@@ -677,13 +687,15 @@ def update_notification_preferences(
             """
             INSERT INTO notification_preferences (
                 user_id, browser_notifications_enabled,
-                notify_critical, notify_warning, email_alerts_enabled, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?)
+                notify_critical, notify_warning, email_alerts_enabled,
+                weekly_summary_enabled, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(user_id) DO UPDATE SET
                 browser_notifications_enabled = excluded.browser_notifications_enabled,
                 notify_critical = excluded.notify_critical,
                 notify_warning = excluded.notify_warning,
                 email_alerts_enabled = excluded.email_alerts_enabled,
+                weekly_summary_enabled = excluded.weekly_summary_enabled,
                 updated_at = excluded.updated_at
             """,
             (
@@ -692,6 +704,7 @@ def update_notification_preferences(
                 int(values["notify_critical"]),
                 int(values["notify_warning"]),
                 int(values.get("email_alerts_enabled", False)),
+                int(values.get("weekly_summary_enabled", False)),
                 now,
             ),
         )
@@ -1172,11 +1185,12 @@ def clear_machine_telemetry(
 
 def _migrate_notification_preferences_table(connection: sqlite3.Connection) -> None:
     columns = {row[1] for row in connection.execute("PRAGMA table_info(notification_preferences)")}
-    if "email_alerts_enabled" not in columns:
-        connection.execute(
-            "ALTER TABLE notification_preferences "
-            "ADD COLUMN email_alerts_enabled INTEGER NOT NULL DEFAULT 0"
-        )
+    for column in ("email_alerts_enabled", "weekly_summary_enabled"):
+        if column not in columns:
+            connection.execute(
+                "ALTER TABLE notification_preferences "
+                f"ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0"
+            )
 
 
 def _migrate_users_table(connection: sqlite3.Connection) -> None:
@@ -2073,6 +2087,78 @@ def claim_alert_emails(database_path: DatabaseTarget, opened_since: str) -> list
             )
         connection.commit()
         return rows
+
+
+def users_due_for_weekly_summary(database_path: DatabaseTarget, sent_before: str) -> list[dict[str, Any]]:
+    """Users who turned on the weekly summary, have a verified email, and were not sent one since `sent_before`."""
+    with closing(_connect(database_path)) as connection:
+        return [
+            dict(row)
+            for row in connection.execute(
+                """
+                SELECT users.id, users.email, users.display_name
+                FROM users
+                JOIN notification_preferences prefs ON prefs.user_id = users.id
+                LEFT JOIN summary_emails ON summary_emails.user_id = users.id
+                WHERE prefs.weekly_summary_enabled = 1
+                  AND users.is_active = 1
+                  AND users.email IS NOT NULL
+                  AND users.email_verified = 1
+                  AND (summary_emails.last_sent_at IS NULL OR summary_emails.last_sent_at < ?)
+                ORDER BY users.id
+                """,
+                (sent_before,),
+            )
+        ]
+
+
+def record_weekly_summary_sent(database_path: DatabaseTarget, user_id: int) -> None:
+    now = datetime.now(timezone.utc).isoformat()
+    with closing(_connect(database_path)) as connection:
+        connection.execute(
+            """
+            INSERT INTO summary_emails (user_id, last_sent_at) VALUES (?, ?)
+            ON CONFLICT(user_id) DO UPDATE SET last_sent_at = excluded.last_sent_at
+            """,
+            (user_id, now),
+        )
+        connection.commit()
+
+
+def get_weekly_summary(database_path: DatabaseTarget, user_id: int, days: int = 7) -> dict[str, Any]:
+    """Per-computer figures for one user's weekly health summary."""
+    now = datetime.now(timezone.utc)
+    since = (now - timedelta(days=days)).isoformat()
+    online_cutoff = (now - timedelta(seconds=90)).isoformat()
+    with closing(_connect(database_path)) as connection:
+        _sync_offline_alerts(connection)
+        connection.commit()
+        machines = [
+            dict(row)
+            for row in connection.execute(
+                """
+                SELECT machines.id, machines.hostname, machines.display_name, machines.last_seen_at,
+                       AVG(samples.cpu_percent) AS average_cpu, MAX(samples.cpu_percent) AS peak_cpu,
+                       AVG(samples.ram_percent) AS average_ram,
+                       (SELECT disk_percent FROM metric_samples latest
+                        WHERE latest.machine_id = machines.id ORDER BY latest.id DESC LIMIT 1) AS disk_percent,
+                       (SELECT COUNT(*) FROM alerts
+                        WHERE alerts.machine_id = machines.id AND alerts.status IN ('active', 'acknowledged')) AS open_alerts,
+                       (SELECT COUNT(*) FROM alerts
+                        WHERE alerts.machine_id = machines.id AND alerts.opened_at >= ?) AS alerts_this_week
+                FROM machines
+                LEFT JOIN metric_samples samples
+                  ON samples.machine_id = machines.id AND samples.captured_at >= ?
+                WHERE machines.owner_user_id = ? AND machines.identifier IS NOT NULL
+                GROUP BY machines.id, machines.hostname, machines.display_name, machines.last_seen_at
+                ORDER BY machines.id
+                """,
+                (since, since, user_id),
+            )
+        ]
+    for machine in machines:
+        machine["online"] = machine["last_seen_at"] >= online_cutoff
+    return {"days": days, "generated_at": now.isoformat(), "machines": machines}
 
 
 def get_alerts(

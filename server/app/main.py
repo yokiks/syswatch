@@ -15,13 +15,14 @@ from typing import AsyncIterator, Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from pydantic import BaseModel, Field
 
 from app.alert_emails import run_alert_email_loop
+from app.weekly_summary import send_weekly_summary
 from app.config import Settings, get_settings
 from app.database import (
     database_is_healthy,
@@ -313,6 +314,7 @@ class NotificationPreferences(BaseModel):
     notify_critical: bool
     notify_warning: bool
     email_alerts_enabled: bool = False
+    weekly_summary_enabled: bool = False
     updated_at: str | None = None
 
 
@@ -321,6 +323,7 @@ class NotificationPreferencesUpdate(BaseModel):
     notify_critical: bool
     notify_warning: bool
     email_alerts_enabled: bool = False
+    weekly_summary_enabled: bool = False
 
 
 class MachineDisplayNameUpdate(BaseModel):
@@ -920,6 +923,27 @@ def put_notification_preferences(
         update.model_dump(),
     )
     return NotificationPreferences.model_validate(preferences)
+
+
+@app.post(
+    "/api/v1/me/weekly-summary/send",
+    response_model=MessageResponse,
+    tags=["alerts"],
+)
+def send_my_weekly_summary(user: dict = Depends(require_user)) -> MessageResponse:
+    """Send this week's summary right away (handy for checking what it looks like)."""
+    if not user.get("email") or not user.get("email_verified"):
+        raise HTTPException(status_code=409, detail="Add and verify an email address first")
+    enforce_rate_limit(f"weekly-summary:{user['id']}", limit=3, window_seconds=3600)
+    try:
+        send_weekly_summary(settings, user)
+    except EmailDeliveryError:
+        logger.exception("Could not send weekly summary on request")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Email delivery is temporarily unavailable. Try again later.",
+        ) from None
+    return MessageResponse(message=f"Weekly summary sent to {user['email']}")
 
 
 @app.post("/api/v1/auth/change-password", status_code=204, tags=["auth"])
@@ -1982,6 +2006,11 @@ if settings.web_dist_path.joinpath("index.html").is_file():
     @app.get("/terms", include_in_schema=False)
     async def web_app_page() -> FileResponse:
         return FileResponse(settings.web_dist_path.joinpath("index.html"))
+
+    @app.get("/get", include_in_schema=False)
+    async def short_setup_link() -> RedirectResponse:
+        # Easy to type on another computer: opens Agent setup (after sign-in) to download the monitor.
+        return RedirectResponse("/dashboard#setup", status_code=302)
 
     @app.get("/favicon.ico", include_in_schema=False)
     async def favicon() -> FileResponse:

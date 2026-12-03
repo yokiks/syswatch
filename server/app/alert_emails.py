@@ -15,6 +15,7 @@ from typing import Any
 from app.config import Settings
 from app.database import claim_alert_emails
 from app.email_delivery import EmailDeliveryError, deliver_email
+from app.weekly_summary import send_due_weekly_summaries
 
 logger = logging.getLogger("syswatch.alert_emails")
 
@@ -98,10 +99,12 @@ def send_pending_alert_emails(settings: Settings) -> int:
 
 
 async def run_alert_email_loop(get_settings: Any) -> None:
-    """Check for new alerts forever; one failed round never stops the loop."""
+    """Every 30 seconds: email new alerts and any weekly summaries that are due."""
     while True:
         try:
-            await asyncio.to_thread(send_pending_alert_emails, get_settings())
-        except Exception:  # noqa: BLE001 - keep emailing alerts after a temporary error
-            logger.exception("Alert email check failed")
+            settings = get_settings()
+            await asyncio.to_thread(send_pending_alert_emails, settings)
+            await asyncio.to_thread(send_due_weekly_summaries, settings)
+        except Exception:  # noqa: BLE001 - keep emailing after a temporary error
+            logger.exception("Scheduled email check failed")
         await asyncio.sleep(CHECK_INTERVAL_SECONDS)

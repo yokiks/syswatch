@@ -1,3 +1,4 @@
+import QRCode from "qrcode";
 import { type CSSProperties, type FormEvent, useEffect, useId, useRef, useState } from "react";
 
 type HealthResponse = {
@@ -181,6 +182,7 @@ type NotificationPreferences = {
   notify_critical: boolean;
   notify_warning: boolean;
   email_alerts_enabled: boolean;
+  weekly_summary_enabled: boolean;
   updated_at?: string | null;
 };
 
@@ -407,6 +409,30 @@ function Icon({ name }: { name: IconName }) {
     <svg aria-hidden="true" viewBox="0 0 24 24">
       <path d={iconPaths[name]} />
     </svg>
+  );
+}
+
+/** QR code that opens this dashboard on a phone, where it can be added to the home screen. */
+function PhoneQrCard() {
+  const dashboardUrl = `${window.location.origin}/dashboard`;
+  const localOnly = ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname);
+  const [qrSvg, setQrSvg] = useState("");
+  useEffect(() => {
+    let cancelled = false;
+    void QRCode.toString(dashboardUrl, { type: "svg", margin: 1, color: { dark: "#0b1727", light: "#ffffff" } })
+      .then((svg) => { if (!cancelled) setQrSvg(svg); })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [dashboardUrl]);
+  return (
+    <div className="phone-qr-card">
+      {qrSvg && <img src={`data:image/svg+xml;utf8,${encodeURIComponent(qrSvg)}`} alt={`QR code for ${dashboardUrl}`} width={132} height={132} />}
+      <div>
+        <strong>Open SysWatch on your phone</strong>
+        <p>Scan with the phone camera, sign in, then choose <b>Add to Home screen</b> (Android) or <b>Share → Add to Home Screen</b> (iPhone) to use SysWatch like an app.</p>
+        {localOnly && <small>This address only works on this computer. Start SysWatch with <code>start-syswatch.ps1 -Lan</code> and open it by its network address so phones on the same Wi-Fi can reach it.</small>}
+      </div>
+    </div>
   );
 }
 
@@ -803,6 +829,7 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
     notify_critical: true,
     notify_warning: false,
     email_alerts_enabled: false,
+    weekly_summary_enabled: false,
   });
   const [notificationSaving, setNotificationSaving] = useState(false);
   const seenAlertIds = useRef<Set<number>>(new Set());
@@ -1273,11 +1300,28 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
     { name: "Disk activity", current: formatRate(sample.disk_read_bytes_per_second + sample.disk_write_bytes_per_second), typical: formatRate(baseline.disk_activity_bytes_per_second.median), high: formatRate(baseline.disk_activity_bytes_per_second.p90), ...compareToBaseline(sample.disk_read_bytes_per_second + sample.disk_write_bytes_per_second, baseline.disk_activity_bytes_per_second, 5 * 1024 ** 2, 2) },
     { name: "Network activity", current: formatRate(sample.network_rx_bytes_per_second + sample.network_tx_bytes_per_second), typical: formatRate(baseline.network_activity_bytes_per_second.median), high: formatRate(baseline.network_activity_bytes_per_second.p90), ...compareToBaseline(sample.network_rx_bytes_per_second + sample.network_tx_bytes_per_second, baseline.network_activity_bytes_per_second, 1024 ** 2, 2) },
   ] : [];
+  // One card per computer on the Overview page, coloured by the same health rules as the main score.
+  const fleet = machines.map((machine) => {
+    const openAlerts = unresolvedAlerts.filter((alert) => alert.machine_id === machine.machine_id).length;
+    const assessed = machine.status === "online" && machine.sample_id !== null
+      ? assessDeviceHealth(machine as unknown as MetricSample, machine.status, true, openAlerts).level
+      : null;
+    const health: "healthy" | "attention" | "critical" | "offline" = machine.status !== "online"
+      ? "offline"
+      : assessed === "critical" ? "critical" : assessed === "attention" || openAlerts > 0 ? "attention" : "healthy";
+    return { machine, health, openAlerts };
+  });
+  const fleetCounts = {
+    healthy: fleet.filter((item) => item.health === "healthy").length,
+    attention: fleet.filter((item) => item.health === "attention" || item.health === "critical").length,
+    offline: fleet.filter((item) => item.health === "offline").length,
+  };
   const onboardingSteps = [
     { title: "Account ready", detail: "Your private SysWatch workspace is active.", done: true, target: "account" },
     { title: "Run a browser check", detail: "Create a quick browser and connection estimate.", done: healthChecks.length > 0, target: "health-history" },
     { title: "Connect a Windows computer", detail: "Download and run the monitor installer once.", done: machines.length > 0, target: "setup" },
     { title: "Receive the first Windows reading", detail: "After installation, telemetry arrives automatically—no terminal command is needed.", done: machines.some((machine) => machine.sample_id !== null), target: "overview" },
+    { title: "Turn on email alerts", detail: "Verify your email, then let SysWatch email you when a computer needs attention.", done: user.email_verified && notificationPreferences.email_alerts_enabled, target: "account" },
   ];
   const onboardingCompletedCount = onboardingSteps.filter((step) => step.done).length;
   const onboardingComplete = onboardingCompletedCount === onboardingSteps.length;
@@ -1639,6 +1683,20 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
     setEmailSubmitting(false);
   }
 
+  async function sendWeeklySummaryNow() {
+    setNotificationSaving(true);
+    setAccountNotice("");
+    try {
+      const response = await apiFetch(`${apiBaseUrl}/v1/me/weekly-summary/send`, { method: "POST" });
+      const body = await response.json().catch(() => null) as { message?: string } | null;
+      setAccountNotice(response.ok ? body?.message ?? "Weekly summary sent." : apiErrorMessage(body, "Could not send the weekly summary."));
+    } catch {
+      setAccountNotice("Could not reach SysWatch. Try again in a moment.");
+    } finally {
+      setNotificationSaving(false);
+    }
+  }
+
   async function saveNotificationPreferences(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setNotificationSaving(true);
@@ -1666,14 +1724,17 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
         notify_critical: notificationPreferences.notify_critical,
         notify_warning: notificationPreferences.notify_warning,
         email_alerts_enabled: notificationPreferences.email_alerts_enabled,
+        weekly_summary_enabled: notificationPreferences.weekly_summary_enabled,
       }),
     });
     if (response.ok) {
       setNotificationPreferences((await response.json()) as NotificationPreferences);
-      setAccountNotice(notificationPreferences.email_alerts_enabled && !user.email_verified
+      setAccountNotice((notificationPreferences.email_alerts_enabled || notificationPreferences.weekly_summary_enabled) && !user.email_verified
         ? "Saved. Verify your email address above to start receiving alert emails."
         : notificationPreferences.email_alerts_enabled
           ? `Saved. New alerts will be emailed to ${user.email}.`
+          : notificationPreferences.weekly_summary_enabled
+            ? `Saved. The weekly summary will be emailed to ${user.email}.`
           : notificationPreferences.browser_notifications_enabled
             ? "Browser alert preferences saved. Keep SysWatch open to receive notifications."
             : "Notification preferences saved. Alerts remain available in the dashboard.");
@@ -1806,6 +1867,38 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
             </span>
           </section>
           </>}
+
+          {showPage("overview") && machines.length > 1 && <section className="panel fleet-panel" aria-labelledby="fleet-title">
+            <div className="panel-heading">
+              <div><span className="panel-kicker">At a glance</span><h2 id="fleet-title">All computers</h2></div>
+              <span className="panel-meta">{fleetCounts.healthy} healthy · {fleetCounts.attention} {fleetCounts.attention === 1 ? "needs" : "need"} attention · {fleetCounts.offline} offline</span>
+            </div>
+            <div className="fleet-grid">
+              {fleet.map(({ machine, health, openAlerts }) => (
+                <button
+                  type="button"
+                  key={machine.machine_id}
+                  className={`fleet-card ${health}${machine.machine_id === selectedMachineId ? " selected" : ""}`}
+                  aria-pressed={machine.machine_id === selectedMachineId}
+                  onClick={() => setSelectedMachineId(machine.machine_id)}
+                >
+                  <span className="fleet-card-top">
+                    <strong>{machine.display_name ?? machine.hostname}</strong>
+                    <span className="fleet-state">{health === "offline" ? `Offline ${formatRelativeTime(machine.last_seen_at)}` : health === "healthy" ? "Healthy" : health === "critical" ? "Action needed" : "Needs attention"}</span>
+                  </span>
+                  {(["cpu_percent", "ram_percent", "disk_percent"] as const).map((key) => {
+                    const value = machine[key];
+                    return <span className="fleet-meter" key={key}>
+                      <small>{key === "cpu_percent" ? "CPU" : key === "ram_percent" ? "Memory" : "Disk"}</small>
+                      <span><i style={{ width: `${Math.min(100, value ?? 0)}%` }} /></span>
+                      <b>{value === null ? "--" : `${value.toFixed(0)}%`}</b>
+                    </span>;
+                  })}
+                  {openAlerts > 0 && <span className="fleet-alerts">{openAlerts} open alert{openAlerts === 1 ? "" : "s"}</span>}
+                </button>
+              ))}
+            </div>
+          </section>}
 
           {showPage("overview") && <>
           {initialDataLoaded && !onboardingComplete && <section className={`panel onboarding-panel ${onboardingExpanded ? "expanded" : "collapsed"}`} id="getting-started" aria-labelledby="onboarding-title">
@@ -2323,6 +2416,12 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
                 <div className="installer-values"><span>Server address</span><code>{agentServerUrl}</code></div>
                 <p>Extract the ZIP, double-click <strong>Install-SysWatch.cmd</strong>, then paste the server address and code when asked.</p>
               </div>}
+              <div className="short-link-box">
+                <span>On the other computer, open this short link, sign in, and download the monitor:</span>
+                <code>{agentServerUrl}/get</code>
+                <button className="table-action-button" type="button" onClick={() => void navigator.clipboard.writeText(`${agentServerUrl}/get`)}>Copy link</button>
+              </div>
+              <PhoneQrCard />
               <p className="setup-note">The dashboard checks automatically. Once connected, monitoring starts in the background whenever that User signs in to Windows.</p>
               <details className="manual-agent-setup"><summary>Developer/manual setup</summary><code>.\.venv\Scripts\syswatch-agent.exe --device-code CODE --once</code></details>
             </article>}
@@ -2465,14 +2564,18 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
                 <div><span className="panel-kicker">Optional</span><h3>Alert notifications</h3></div>
                 <p>Choose how SysWatch tells you about new alerts on your computers. Your choices are saved to your SysWatch account.</p>
                 <label className="preference-toggle"><input type="checkbox" checked={notificationPreferences.email_alerts_enabled} onChange={(event) => setNotificationPreferences((current) => ({ ...current, email_alerts_enabled: event.target.checked }))} />Email me alerts{user.email ? ` at ${user.email}` : ""}</label>
-                {notificationPreferences.email_alerts_enabled && !user.email_verified && <p className="rule-notice error">{user.email ? "Verify your email address above first; alert emails go only to verified addresses." : "Add and verify an email address above first."}</p>}
+                <label className="preference-toggle"><input type="checkbox" checked={notificationPreferences.weekly_summary_enabled} onChange={(event) => setNotificationPreferences((current) => ({ ...current, weekly_summary_enabled: event.target.checked }))} />Email me a weekly health summary</label>
+                {(notificationPreferences.email_alerts_enabled || notificationPreferences.weekly_summary_enabled) && !user.email_verified && <p className="rule-notice error">{user.email ? "Verify your email address above first; alert emails go only to verified addresses." : "Add and verify an email address above first."}</p>}
                 <label className="preference-toggle"><input type="checkbox" checked={notificationPreferences.browser_notifications_enabled} onChange={(event) => setNotificationPreferences((current) => ({ ...current, browser_notifications_enabled: event.target.checked }))} />Show browser notifications while this dashboard is open</label>
                 <div className="notification-severity-options">
                   <label className="preference-toggle"><input type="checkbox" checked={notificationPreferences.notify_critical} onChange={(event) => setNotificationPreferences((current) => ({ ...current, notify_critical: event.target.checked }))} />Critical alerts</label>
                   <label className="preference-toggle"><input type="checkbox" checked={notificationPreferences.notify_warning} onChange={(event) => setNotificationPreferences((current) => ({ ...current, notify_warning: event.target.checked }))} />Warning alerts</label>
                 </div>
-                <button className="save-rule-button" type="submit" disabled={notificationSaving}>{notificationSaving ? "Saving..." : "Save notification preferences"}</button>
-                <small>Each alert is emailed once when it opens, for the severities checked above. Browser permission can also be changed in your browser settings.</small>
+                <div className="account-email-actions">
+                  <button className="save-rule-button" type="submit" disabled={notificationSaving}>{notificationSaving ? "Please wait..." : "Save notification preferences"}</button>
+                  {user.email_verified && <button className="email-resend-button" type="button" disabled={notificationSaving} onClick={() => void sendWeeklySummaryNow()}>Send me this week's summary now</button>}
+                </div>
+                <small>Each alert is emailed once when it opens, for the severities checked above. The summary arrives once a week. Browser permission can also be changed in your browser settings.</small>
               </form>
               {!isAdmin && <form className="account-danger-zone" onSubmit={(event) => void submitAccountDeletion(event)}>
                 <div><span className="panel-kicker">Permanent action</span><h3>Delete account</h3></div>

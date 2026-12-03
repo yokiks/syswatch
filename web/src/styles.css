@@ -4857,3 +4857,154 @@ h2 {
   font-size: 0.875rem;
   font-weight: 600;
 }
+
+/* All computers at a glance (Overview). */
+.fleet-panel {
+  margin-bottom: 16px;
+}
+
+.fleet-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.fleet-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid #dbe3ec;
+  border-left: 5px solid #2e9d6b;
+  border-radius: 10px;
+  background: #ffffff;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fleet-card:hover {
+  border-color: #9fb3c8;
+}
+
+.fleet-card:focus-visible {
+  outline: 3px solid #5bc9eb;
+  outline-offset: 2px;
+}
+
+.fleet-card.selected {
+  box-shadow: 0 0 0 2px #0b1727;
+}
+
+.fleet-card.attention { border-left-color: #d99a1e; }
+.fleet-card.critical { border-left-color: #c8364f; }
+.fleet-card.offline { border-left-color: #8a96a3; background: #f6f8fa; }
+
+.fleet-card-top {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.fleet-card-top strong {
+  font-size: 0.95rem;
+}
+
+.fleet-state {
+  font-size: 0.8rem;
+  font-weight: 650;
+  color: #2e7d57;
+}
+
+.fleet-card.attention .fleet-state { color: #8a5a00; }
+.fleet-card.critical .fleet-state { color: #b4233c; }
+.fleet-card.offline .fleet-state { color: #5d6875; }
+
+.fleet-meter {
+  display: grid;
+  grid-template-columns: 52px 1fr 38px;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.78rem;
+}
+
+.fleet-meter > span {
+  height: 6px;
+  border-radius: 3px;
+  background: #e6ecf2;
+  overflow: hidden;
+}
+
+.fleet-meter i {
+  display: block;
+  height: 100%;
+  background: #3a7bd5;
+}
+
+.fleet-meter b {
+  text-align: right;
+  font-weight: 650;
+}
+
+.fleet-card.offline .fleet-meter i { background: #a7b1bc; }
+
+.fleet-alerts {
+  font-size: 0.78rem;
+  font-weight: 650;
+  color: #b4233c;
+}
+
+/* Agent setup: short link and phone QR code. */
+.short-link-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 16px;
+  font-size: 0.875rem;
+}
+
+.short-link-box span {
+  flex-basis: 100%;
+}
+
+.short-link-box code {
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: #eef3f8;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.phone-qr-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 16px;
+  padding: 14px;
+  border: 1px solid #dbe3ec;
+  border-radius: 10px;
+}
+
+.phone-qr-card img {
+  flex: none;
+  border-radius: 6px;
+}
+
+.phone-qr-card p {
+  margin: 4px 0;
+  font-size: 0.875rem;
+}
+
+.phone-qr-card small {
+  display: block;
+  color: #5d6875;
+}
+
+@media (max-width: 560px) {
+  .phone-qr-card {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
