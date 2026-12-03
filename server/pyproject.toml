@@ -23,3 +23,9 @@ dev = [
 [tool.setuptools.packages.find]
 include = ["app*"]
 
+[tool.pytest.ini_options]
+# Put server/ on the import path so `app` and `tests` import the same way
+# whether pytest runs from server/ (CI) or the project root (verify script).
+pythonpath = ["."]
+testpaths = ["tests"]
+
