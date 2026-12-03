@@ -30,7 +30,7 @@ from .security import hash_password, hash_token, new_token
 
 DEMO_USERNAME = "demo"
 DEMO_PASSWORD = "syswatch-demo-2026"  # Demo-only credential for the throwaway demo database.
-AGENT_VERSION = "0.24.0"
+AGENT_VERSION = "0.24.1"
 GIB = 1024**3
 MIB = 1024**2
 

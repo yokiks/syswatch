@@ -179,5 +179,25 @@ class ReconnectTests(unittest.TestCase):
             register.assert_not_called()
 
 
+class LogOutputTests(unittest.TestCase):
+    def test_redirected_output_is_written_line_by_line(self) -> None:
+        import io
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as folder:
+            with open(Path(folder, "agent.log"), "w", encoding="utf-8") as log:
+                self.assertFalse(log.line_buffering, "a redirected file starts fully buffered")
+                plain = io.StringIO()  # has no reconfigure(); must be left alone
+                with mock.patch.object(agent_main.sys, "stdout", log), \
+                     mock.patch.object(agent_main.sys, "stderr", plain):
+                    agent_main.use_line_buffered_output()
+                    print("Submitted sample")
+                self.assertTrue(log.line_buffering)
+                self.assertEqual(
+                    Path(folder, "agent.log").read_text(encoding="utf-8"), "Submitted sample\n",
+                    "the line should reach the file before the stream is closed",
+                )
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -779,6 +779,8 @@ Server/web `0.35.0` recommends Windows monitor `0.23.0`. Existing `0.22.0` insta
 
 Monitor `0.24.0` can reconnect a computer after **Revoke key** or **Remove**: rerun the installer and, when the saved connection is rejected, it asks for a new device code. Agent setup recommends `0.24.0`; `0.23.0` and older supported versions keep reporting and show an update is available. In the cloud, the download comes from `SYSWATCH_AGENT_DOWNLOAD_URL` (see CLOUD_DEPLOYMENT.md).
 
+Monitor `0.24.1` writes each message to `%LOCALAPPDATA%\SysWatch\agent.log` as it happens; `0.24.0` and earlier held their output in memory, so the log stayed empty while the monitor ran. Agent setup now recommends `0.24.1`.
+
 ## Sprint 36 retention and backup controls check
 
 - [x] Platform Admin shows the database backend, file size, retained telemetry, policy, cleanup eligibility, and recent backups.

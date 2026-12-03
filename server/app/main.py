@@ -391,7 +391,7 @@ logger = logging.getLogger("syswatch.email")
 SESSION_COOKIE_NAME = "syswatch_session"
 SESSION_HOURS = 12
 rate_limiter = InMemoryRateLimiter()
-RECOMMENDED_AGENT_VERSION = "0.24.0"
+RECOMMENDED_AGENT_VERSION = "0.24.1"
 # Literal 422: Starlette renamed its constant (ENTITY -> CONTENT) and older versions lack the new name.
 HTTP_422_UNPROCESSABLE = 422
 MINIMUM_AGENT_VERSION = "0.4.0"

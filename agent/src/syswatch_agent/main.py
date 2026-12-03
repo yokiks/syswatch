@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import os
 import socket
+import sys
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -14,6 +15,18 @@ from syswatch_agent.config import AgentConfig, load_agent_config, save_agent_con
 
 
 DEFAULT_SERVER_URL = "http://127.0.0.1:8000"
+
+
+def use_line_buffered_output() -> None:
+    """Send each printed line out at once.
+
+    The installed monitor's output is redirected to agent.log, and Python holds
+    redirected output in a large buffer, so the log stayed empty while it ran.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(line_buffering=True)
 
 
 def parse_args() -> argparse.Namespace:
@@ -124,6 +137,7 @@ def collect_and_submit(config: AgentConfig) -> None:
 
 
 def main() -> None:
+    use_line_buffered_output()
     args = parse_args()
     if args.interval <= 0:
         raise SystemExit("--interval must be greater than zero")
