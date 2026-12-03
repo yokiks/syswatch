@@ -385,6 +385,18 @@ function explainAlert(metric: string) {
   }
 }
 
+// FastAPI returns `detail` as a sentence for our own errors but as a list of
+// field problems when request validation fails; show something readable for both.
+function apiErrorMessage(body: unknown, fallback: string) {
+  const detail = (body as { detail?: unknown } | null)?.detail;
+  if (typeof detail === "string" && detail) return detail;
+  if (Array.isArray(detail)) {
+    const first = detail[0] as { msg?: unknown } | undefined;
+    if (typeof first?.msg === "string") return first.msg;
+  }
+  return fallback;
+}
+
 function apiFetch(input: RequestInfo | URL, init: RequestInit = {}) {
   return fetch(input, { ...init, credentials: "include" });
 }
@@ -771,6 +783,9 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
   const [reliabilityRange, setReliabilityRange] = useState<24 | 168>(168);
   const [reliabilityLoading, setReliabilityLoading] = useState(false);
   const [alertRules, setAlertRules] = useState<AlertRule[]>([]);
+  // Rules with unsaved edits; the 5-second refresh must not overwrite what the admin is typing.
+  const editedRuleIds = useRef(new Set<number>());
+  const [ruleNotices, setRuleNotices] = useState<Record<number, { kind: "saved" | "error"; text: string }>>({});
   const [alerts, setAlerts] = useState<AlertItem[]>([]);
   const [selectedAlertContextId, setSelectedAlertContextId] = useState<number | null>(null);
   const [alertContext, setAlertContext] = useState<AlertContext | null>(null);
@@ -867,7 +882,12 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
         apiFetch(`${apiBaseUrl}/v1/alert-rules`),
         apiFetch(`${apiBaseUrl}/v1/alerts?limit=500`),
       ]);
-      if (rulesResponse.ok) setAlertRules((await rulesResponse.json()) as AlertRule[]);
+      if (rulesResponse.ok) {
+        const serverRules = (await rulesResponse.json()) as AlertRule[];
+        setAlertRules((current) => serverRules.map((rule) =>
+          editedRuleIds.current.has(rule.id) ? current.find((item) => item.id === rule.id) ?? rule : rule,
+        ));
+      }
       if (alertsResponse.ok) {
         setAlerts((await alertsResponse.json()) as AlertItem[]);
         setAlertsLoaded(true);
@@ -966,6 +986,8 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
   // so Back, Refresh, and bookmarks keep working without a router library.
   const [page, setPage] = useState<DashboardPage>(() => pageFromHash(window.location.hash));
   const [hashTarget, setHashTarget] = useState(() => window.location.hash.slice(1));
+  // Regular Users who open #platform-admin land on Overview instead of a blank page.
+  const activePage: DashboardPage = page === "platform-admin" && !isAdmin ? "overview" : page;
   useEffect(() => {
     const onHashChange = () => {
       setPage(pageFromHash(window.location.hash));
@@ -976,7 +998,7 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
   }, []);
   useEffect(() => {
     // Open a page at its top, unless the link pointed at a part inside it (e.g. #machines).
-    const target = hashTarget && hashTarget !== page ? document.getElementById(hashTarget) : null;
+    const target = hashTarget && hashTarget !== activePage ? document.getElementById(hashTarget) : null;
     // "instant": the stylesheet enables smooth scrolling, but a new page should not glide into place.
     if (target) target.scrollIntoView({ block: "start", behavior: "instant" });
     else window.scrollTo({ top: 0, behavior: "instant" });
@@ -990,8 +1012,8 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
       if (linkBox.left < navBox.left || linkBox.right > navBox.right) nav.scrollLeft += linkBox.left - navBox.left - 16;
       if (linkBox.top < navBox.top || linkBox.bottom > navBox.bottom) nav.scrollTop += linkBox.top - navBox.top - 16;
     }
-    document.title = `${dashboardPages[page].title} - SysWatch`;
-  }, [page, hashTarget]);
+    document.title = `${dashboardPages[activePage].title} - SysWatch`;
+  }, [activePage, hashTarget]);
 
   useEffect(() => {
     if (!alertsLoaded) return;
@@ -1281,18 +1303,44 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
     }
   }
 
+  function editRule(ruleId: number, changes: Partial<AlertRule>) {
+    editedRuleIds.current.add(ruleId);
+    setAlertRules((items) => items.map((item) => item.id === ruleId ? { ...item, ...changes } : item));
+    setRuleNotices(({ [ruleId]: _cleared, ...rest }) => rest);
+  }
+
   async function saveRule(rule: AlertRule) {
-    const response = await apiFetch(`${apiBaseUrl}/v1/alert-rules/${rule.id}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        threshold: rule.threshold,
-        minimum_duration_seconds: rule.minimum_duration_seconds,
-        severity: rule.severity,
-        enabled: rule.enabled,
-      }),
-    });
-    if (response.ok) await checkAlerts();
+    const details = getAlertMetricDetails(rule.metric);
+    const showError = (text: string) => setRuleNotices((notices) => ({ ...notices, [rule.id]: { kind: "error", text } }));
+    if (!Number.isFinite(rule.threshold) || rule.threshold < 0 || rule.threshold > details.maximum) {
+      showError(`Enter a threshold from 0 to ${details.maximum.toLocaleString()}${details.unit === "%" ? "%" : ` ${details.unit}`}.`);
+      return;
+    }
+    if (!Number.isInteger(rule.minimum_duration_seconds) || rule.minimum_duration_seconds < 0 || rule.minimum_duration_seconds > 3600) {
+      showError("Enter a duration from 0 to 3,600 whole seconds.");
+      return;
+    }
+    try {
+      const response = await apiFetch(`${apiBaseUrl}/v1/alert-rules/${rule.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          threshold: rule.threshold,
+          minimum_duration_seconds: rule.minimum_duration_seconds,
+          severity: rule.severity,
+          enabled: rule.enabled,
+        }),
+      });
+      if (!response.ok) {
+        showError(apiErrorMessage(await response.json().catch(() => null), "The rule could not be saved."));
+        return;
+      }
+      editedRuleIds.current.delete(rule.id);
+      setRuleNotices((notices) => ({ ...notices, [rule.id]: { kind: "saved", text: "Saved" } }));
+      await checkAlerts();
+    } catch {
+      showError("SysWatch could not reach the server. Check the connection and save again.");
+    }
   }
 
   async function downloadPerformanceReport(format: "csv" | "pdf") {
@@ -1627,9 +1675,7 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
     setDeleteSubmitting(false);
   }
 
-  // Regular Users who open #platform-admin land on Overview instead of a blank page.
-  const activePage: DashboardPage = page === "platform-admin" && !isAdmin ? "overview" : page;
-  const showPage = (...pages: DashboardPage[]) => pages.includes(activePage);
+  const showPage =(...pages: DashboardPage[]) => pages.includes(activePage);
 
   const navLink = (section: DashboardPage, icon: IconName, label: string) => (
     <a
@@ -2186,13 +2232,14 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
                   <div className="alert-rule-card" key={rule.id}>
                     <div className="alert-rule-heading"><strong>{rule.name}</strong><small>{details.label}</small></div>
                     <div className="rule-form">
-                      <label>Threshold ({details.unit})<input type="number" min="0" max={details.maximum} value={rule.threshold} onChange={(event) => setAlertRules((items) => items.map((item) => item.id === rule.id ? { ...item, threshold: Number(event.target.value) } : item))} /></label>
-                      <label>{rule.metric === "agent_offline_seconds" ? "Additional duration (seconds)" : "Duration (seconds)"}<input type="number" min="0" max="3600" value={rule.minimum_duration_seconds} onChange={(event) => setAlertRules((items) => items.map((item) => item.id === rule.id ? { ...item, minimum_duration_seconds: Number(event.target.value) } : item))} /></label>
-                      <label>Severity<select value={rule.severity} onChange={(event) => setAlertRules((items) => items.map((item) => item.id === rule.id ? { ...item, severity: event.target.value as "warning" | "critical" } : item))}><option value="warning">Warning</option><option value="critical">Critical</option></select></label>
+                      <label>Threshold ({details.unit})<input type="number" min="0" max={details.maximum} step="any" value={Number.isFinite(rule.threshold) ? rule.threshold : ""} onChange={(event) => editRule(rule.id, { threshold: event.target.value === "" ? Number.NaN : event.target.valueAsNumber })} /></label>
+                      <label>{rule.metric === "agent_offline_seconds" ? "Additional duration (seconds)" : "Duration (seconds)"}<input type="number" min="0" max="3600" step="1" value={Number.isFinite(rule.minimum_duration_seconds) ? rule.minimum_duration_seconds : ""} onChange={(event) => editRule(rule.id, { minimum_duration_seconds: event.target.value === "" ? Number.NaN : event.target.valueAsNumber })} /></label>
+                      <label>Severity<select value={rule.severity} onChange={(event) => editRule(rule.id, { severity: event.target.value as "warning" | "critical" })}><option value="warning">Warning</option><option value="critical">Critical</option></select></label>
                       <div className="rule-form-actions">
-                        <label className="rule-toggle"><input type="checkbox" checked={rule.enabled} onChange={(event) => setAlertRules((items) => items.map((item) => item.id === rule.id ? { ...item, enabled: event.target.checked } : item))} />Enabled</label>
+                        <label className="rule-toggle"><input type="checkbox" checked={rule.enabled} onChange={(event) => editRule(rule.id, { enabled: event.target.checked })} />Enabled</label>
                         <button className="save-rule-button" type="button" onClick={() => void saveRule(rule)}>Save rule</button>
                       </div>
+                      {ruleNotices[rule.id] && <p className={`rule-notice ${ruleNotices[rule.id].kind}`} role={ruleNotices[rule.id].kind === "error" ? "alert" : "status"}>{ruleNotices[rule.id].text}</p>}
                     </div>
                   </div>
                 );

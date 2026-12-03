@@ -4830,3 +4830,18 @@ h2 {
 .admin-services-panel {
   margin-top: 16px;
 }
+
+/* Result of saving an alert rule. */
+.rule-notice {
+  margin: 4px 0 0;
+  font-size: 0.8rem;
+  font-weight: 650;
+}
+
+.rule-notice.saved {
+  color: #138a5e;
+}
+
+.rule-notice.error {
+  color: #b4233c;
+}

@@ -144,6 +144,12 @@ def main() -> None:
             print(f"Metric submission failed: {error}")
             if args.once:
                 raise SystemExit(1) from error
+        except Exception as error:  # noqa: BLE001 - one bad reading must not stop monitoring
+            # Without this, a rare collection error would end the background agent until
+            # the next Windows sign-in. Log it and try again at the next interval.
+            print(f"Metric collection failed: {type(error).__name__}: {error}")
+            if args.once:
+                raise SystemExit(1) from error
 
         if args.once:
             return
