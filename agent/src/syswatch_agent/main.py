@@ -76,12 +76,14 @@ def parse_args() -> argparse.Namespace:
 
 
 def ensure_registration(
-    server_url: str,
+    server_url: str | None,
     config_path: Path,
     device_code: str | None,
 ) -> AgentConfig:
     existing = load_agent_config(config_path)
-    if existing is not None:
+    # A new device code always registers again, so a computer whose key was revoked
+    # (or that was removed from the dashboard) can reconnect without deleting files.
+    if existing is not None and not device_code:
         return existing
 
     if not device_code:
@@ -90,6 +92,7 @@ def ensure_registration(
             "and pass --device-code CODE"
         )
 
+    server_url = (server_url or (existing.server_url if existing else None) or DEFAULT_SERVER_URL).rstrip("/")
     hostname = socket.gethostname()
     registration = register_agent(server_url, hostname, device_code)
     config = AgentConfig(
@@ -97,8 +100,8 @@ def ensure_registration(
         machine_id=registration["machine_id"],
         agent_key=registration["agent_key"],
         hostname=registration["hostname"],
-        collect_processes=False,
-        collect_reliability_events=False,
+        collect_processes=existing.collect_processes if existing else False,
+        collect_reliability_events=existing.collect_reliability_events if existing else False,
     )
     save_agent_config(config_path, config)
     print(f"Registered {hostname} and saved credentials to {config_path}")
@@ -126,7 +129,7 @@ def main() -> None:
         raise SystemExit("--interval must be greater than zero")
 
     try:
-        config = ensure_registration(args.server_url or DEFAULT_SERVER_URL, args.config_path, args.device_code)
+        config = ensure_registration(args.server_url, args.config_path, args.device_code)
     except MetricSubmissionError as error:
         raise SystemExit(f"Agent registration failed: {error}") from error
 

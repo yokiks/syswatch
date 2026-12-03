@@ -42,6 +42,9 @@ class Settings:
     database_url: str | None = None
     setup_token: str | None = None
     agent_download_path: Path = Path("./downloads/SysWatch-Agent-Windows.zip")
+    # Where to send people for the installer when this server has no local copy,
+    # e.g. a GitHub Release asset. The cloud image cannot build the Windows ZIP.
+    agent_download_url: str | None = None
     public_url: str = "http://127.0.0.1:8000"
     email_outbox_path: Path = Path("./data/email-outbox.log")
     email_delivery: str = "local"
@@ -83,7 +86,13 @@ def get_settings() -> Settings:
                 "./downloads/SysWatch-Agent-Windows.zip",
             )
         ).expanduser(),
-        public_url=os.getenv("SYSWATCH_PUBLIC_URL", "http://127.0.0.1:8000").rstrip("/"),
+        agent_download_url=os.getenv("SYSWATCH_AGENT_DOWNLOAD_URL", "").strip() or None,
+        public_url=(
+            os.getenv("SYSWATCH_PUBLIC_URL")
+            # Render sets this to the service's https://*.onrender.com address.
+            or os.getenv("RENDER_EXTERNAL_URL")
+            or "http://127.0.0.1:8000"
+        ).rstrip("/"),
         email_outbox_path=Path(
             os.getenv("SYSWATCH_EMAIL_OUTBOX_PATH", "./data/email-outbox.log")
         ).expanduser(),

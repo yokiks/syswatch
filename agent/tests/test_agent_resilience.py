@@ -145,5 +145,39 @@ class ServerUrlTests(unittest.TestCase):
         self.assertEqual(self.run_once("http://old:8000", None).server_url, "http://old:8000")
 
 
+class ReconnectTests(unittest.TestCase):
+    def test_new_device_code_replaces_a_saved_registration(self) -> None:
+        import tempfile
+        from syswatch_agent.config import load_agent_config, save_agent_config
+
+        with tempfile.TemporaryDirectory() as folder:
+            config_path = Path(folder, "agent.json")
+            save_agent_config(config_path, AgentConfig(
+                server_url="http://old:8000", machine_id="m-old", agent_key="revoked", hostname="PC",
+                collect_processes=True,
+            ))
+            reply = {"machine_id": "m-new", "agent_key": "fresh", "hostname": "PC"}
+            with mock.patch.object(agent_main, "register_agent", return_value=reply) as register,                  mock.patch("builtins.print"):
+                config = agent_main.ensure_registration(None, config_path, "ABCD-EFGH-JKLM")
+
+            register.assert_called_once()
+            self.assertEqual(register.call_args.args[0], "http://old:8000")
+            self.assertEqual((config.machine_id, config.agent_key), ("m-new", "fresh"))
+            self.assertTrue(config.collect_processes, "privacy choices should survive reconnecting")
+            self.assertEqual(load_agent_config(config_path), config)
+
+    def test_saved_registration_is_used_without_a_device_code(self) -> None:
+        import tempfile
+        from syswatch_agent.config import save_agent_config
+
+        with tempfile.TemporaryDirectory() as folder:
+            config_path = Path(folder, "agent.json")
+            saved = AgentConfig(server_url="http://old:8000", machine_id="m", agent_key="k", hostname="PC")
+            save_agent_config(config_path, saved)
+            with mock.patch.object(agent_main, "register_agent") as register:
+                self.assertEqual(agent_main.ensure_registration("http://new:8000", config_path, None), saved)
+            register.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

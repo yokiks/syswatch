@@ -17,10 +17,12 @@ export function AgentSetupPage({ d }: { d: DashboardState }) {
               {agentRelease && <div className="agent-release-card">
                 <div className="agent-release-heading"><div><small>Windows monitor release</small><strong>Recommended v{agentRelease.recommended_version}</strong></div><span>Minimum v{agentRelease.minimum_supported_version}</span></div>
                 {machines.length ? <div className="agent-version-list">{machines.slice(0, 4).map((machine) => <div key={machine.machine_id}><span><strong>{machine.display_name ?? machine.hostname}</strong><small>{machine.agent_version ? `Installed v${machine.agent_version}` : "Version arrives with the first sample"}</small></span><b className={`agent-compatibility ${machine.agent_compatibility}`}>{agentCompatibilityLabel(machine.agent_compatibility)}</b></div>)}{machines.length > 4 && <small className="agent-version-more">+{machines.length - 4} more connected computer{machines.length - 4 === 1 ? "" : "s"}</small>}</div> : <p className="agent-release-empty">No monitor version has been reported yet.</p>}
-                <p className="agent-update-note">Updates are never installed silently. If an update is shown, download and run the installer again; an existing registration is reused unless its key was revoked.</p>
+                <p className="agent-update-note">Updates are never installed silently. If an update is shown, download and run the installer again; the computer stays connected. If you used Revoke key or Remove, generate a new device code first: the installer asks for it.</p>
               </div>}
               <div className="agent-install-actions">
-                <a className="save-rule-button installer-download-button" href={`${apiBaseUrl}/v1/downloads/agent/windows`} download>1. Download Windows monitor</a>
+                {agentRelease?.download_available === false
+                  ? <p className="setup-note download-unavailable" role="status">The Windows monitor download is not set up on this server yet. Ask your administrator to publish it.</p>
+                  : <a className="save-rule-button installer-download-button" href={`${apiBaseUrl}/v1/downloads/agent/windows`} download>1. Download Windows monitor</a>}
                 <button className="save-rule-button enrollment-button" type="button" onClick={() => void generateEnrollmentToken()}>2. Generate device code</button>
               </div>
               {deviceLink && <div className={`token-box device-link-box ${deviceLink.status}`}>
@@ -28,7 +30,8 @@ export function AgentSetupPage({ d }: { d: DashboardState }) {
                 <strong className="device-code">{deviceLink.device_code}</strong>
                 <button className="table-action-button" type="button" onClick={() => void navigator.clipboard.writeText(deviceLink.device_code)}>Copy code</button>
                 <div className="installer-values"><span>Server address</span><code>{agentServerUrl}</code></div>
-                <p>Extract the ZIP, double-click <strong>Install-SysWatch.cmd</strong>, then paste the server address and code when asked.</p>
+                <p>Right-click the ZIP and choose <strong>Extract All</strong>, open the extracted folder, double-click <strong>Install-SysWatch.cmd</strong>, then paste the server address and code when asked.</p>
+                <p className="setup-note">Windows may warn that the file came from the internet or that it "protected your PC". Choose <strong>Run</strong> (or <strong>More info</strong>, then <strong>Run anyway</strong>). The monitor is not code-signed yet.</p>
               </div>}
               <div className="short-link-box">
                 <span>On the other computer, open this short link, sign in, and download the monitor:</span>
@@ -36,7 +39,7 @@ export function AgentSetupPage({ d }: { d: DashboardState }) {
                 <button className="table-action-button" type="button" onClick={() => void navigator.clipboard.writeText(`${agentServerUrl}/get`)}>Copy link</button>
               </div>
               <p className="setup-note">The dashboard checks automatically. Once connected, monitoring starts in the background whenever that User signs in to Windows.</p>
-              <details className="manual-agent-setup"><summary>Developer/manual setup</summary><code>.\.venv\Scripts\syswatch-agent.exe --device-code CODE --once</code></details>
+              <details className="manual-agent-setup"><summary>Developer/manual setup (not needed with the installer)</summary><code>.\.venv\Scripts\syswatch-agent.exe --server-url {agentServerUrl} --device-code CODE --once</code></details>
             </article>}
           </section>
           </>}

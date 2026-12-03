@@ -3,6 +3,7 @@ services:
     name: syswatch-demo
     runtime: docker
     plan: free
+    region: singapore
     dockerfilePath: ./Dockerfile
     healthCheckPath: /api/health
     autoDeployTrigger: commit
@@ -27,5 +28,7 @@ services:
         sync: false
       - key: SYSWATCH_SMTP_SECURITY
         value: starttls
+      - key: SYSWATCH_AGENT_DOWNLOAD_URL
+        sync: false
       - key: SYSWATCH_WEB_DIST_PATH
         value: /app/web/dist

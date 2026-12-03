@@ -174,6 +174,7 @@ class AgentReleaseResponse(BaseModel):
     recommended_version: str
     minimum_supported_version: str
     download_url: str
+    download_available: bool = True
     automatic_updates: bool = False
 
 
@@ -446,8 +447,8 @@ def build_public_readiness(target: Settings) -> PublicReadinessResponse:
         PublicReadinessCheckResponse(
             key="agent_bundle",
             label="Windows monitor download",
-            passed=target.agent_download_path.is_file(),
-            detail="The Windows monitor bundle is available." if target.agent_download_path.is_file() else "Build and configure the Windows monitor download bundle.",
+            passed=agent_download_available(target),
+            detail="The Windows monitor bundle is available." if agent_download_available(target) else "Build the Windows monitor bundle, or set SYSWATCH_AGENT_DOWNLOAD_URL to where it is published.",
         ),
         PublicReadinessCheckResponse(
             key="email_delivery",
@@ -1451,6 +1452,7 @@ def agent_release(_: dict = Depends(require_user)) -> AgentReleaseResponse:
         recommended_version=RECOMMENDED_AGENT_VERSION,
         minimum_supported_version=MINIMUM_AGENT_VERSION,
         download_url="/api/v1/downloads/agent/windows",
+        download_available=agent_download_available(settings),
     )
 
 
@@ -1881,21 +1883,28 @@ def performance_report_pdf(
     )
 
 
-@app.get("/api/v1/downloads/agent/windows", tags=["downloads"])
+def agent_download_available(target: Settings) -> bool:
+    return target.agent_download_path.is_file() or bool(target.agent_download_url)
+
+
+@app.get("/api/v1/downloads/agent/windows", tags=["downloads"], response_model=None)
 def download_windows_agent(
     user: dict = Depends(require_user),
-) -> FileResponse:
+) -> FileResponse | RedirectResponse:
     del user
     installer = settings.agent_download_path.resolve()
-    if not installer.is_file():
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="The Windows agent installer has not been built yet",
+    if installer.is_file():
+        return FileResponse(
+            installer,
+            media_type="application/zip",
+            filename="SysWatch-Agent-Windows.zip",
         )
-    return FileResponse(
-        installer,
-        media_type="application/zip",
-        filename="SysWatch-Agent-Windows.zip",
+    if settings.agent_download_url:
+        # Cloud images cannot build the Windows bundle, so it is published elsewhere.
+        return RedirectResponse(settings.agent_download_url, status_code=status.HTTP_302_FOUND)
+    raise HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="The Windows monitor download is not set up on this server yet. Ask the administrator to publish it.",
     )
 
 

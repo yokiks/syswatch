@@ -216,6 +216,7 @@ export type AgentRelease = {
   recommended_version: string;
   minimum_supported_version: string;
   download_url: string;
+  download_available: boolean;
   automatic_updates: boolean;
 };
 

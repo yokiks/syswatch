@@ -8,7 +8,8 @@ SysWatch watches your Windows computers and tells you, in plain language, when o
 2. **Run a Quick Health Check** (optional). The home page can check your browser and connection without installing anything. It is an estimate, not a full computer check.
 3. **Connect a Windows computer.** In the dashboard, open **Agent setup**:
    - Select **Download Windows monitor** and **Generate device code**.
-   - On the computer you want to monitor, extract the ZIP and double-click **Install-SysWatch.cmd**.
+   - On the computer you want to monitor, right-click the ZIP, choose **Extract All**, then double-click **Install-SysWatch.cmd** in the extracted folder.
+   - If Windows warns about the file, choose **Run** (or **More info**, then **Run anyway**). The monitor is not code-signed yet.
    - Paste the server address and the device code when asked.
    - On another computer, you can also open the short link shown on Agent setup (`…/get`), sign in, and download from there.
 4. **Wait about 30 seconds.** The computer appears on the Overview page. From then on it reports automatically whenever someone signs in to Windows.
@@ -65,5 +66,7 @@ SysWatch measures performance (CPU, memory, drives, network), and only if you ag
 ## Quick answers
 
 - **"Monitor offline" but the computer is on:** sign in to Windows on that computer; SysWatch Monitor starts at sign-in. If it still does not report, run the installer again.
+- **Reconnecting after Revoke key or Remove:** generate a new device code on **Agent setup**, then run the installer again on that computer. It notices the old connection no longer works and asks for the new code.
+- **"SysWatchAgent.exe was not found":** the installer was opened from inside the ZIP. Extract the whole ZIP first, then run it from the extracted folder.
 - **Numbers look high for a moment:** one high reading is normal. SysWatch only opens an alert when a value stays high (for example CPU above 90% for 2 minutes).
 - **Forgot your password:** choose **Forgot password?** on the sign-in page and use the emailed link.

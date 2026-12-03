@@ -77,7 +77,7 @@ if (-not [string]::IsNullOrWhiteSpace($DeviceCode) -and ($DeviceCode -replace '-
 
 $sourceExecutable = Join-Path $PSScriptRoot "SysWatchAgent.exe"
 if (-not (Test-Path -LiteralPath $sourceExecutable)) {
-    throw "SysWatchAgent.exe is missing from the installer folder."
+    throw "SysWatchAgent.exe was not found next to this installer. Extract the whole ZIP first (right-click it, choose Extract All), then double-click Install-SysWatch.cmd in the extracted folder."
 }
 
 function Get-InstalledMonitorProcesses {
@@ -102,14 +102,34 @@ if ($LASTEXITCODE -ne 0) { throw "The packaged monitor could not report its vers
 $agentVersion = ([string]($versionOutput | Select-Object -Last 1)).Trim().Split(' ')[-1]
 
 Write-Host ($(if ($isRepair) { "Checking the updated monitor before repair..." } else { "Connecting this computer to SysWatch..." }))
-$agentArguments = @("--server-url", $ServerUrl, "--config-path", $configPath, "--once")
-if (-not [string]::IsNullOrWhiteSpace($DeviceCode)) { $agentArguments += @("--device-code", $DeviceCode) }
-if ($CollectProcesses) { $agentArguments += "--collect-processes" } else { $agentArguments += "--no-collect-processes" }
-if ($CollectReliabilityEvents) { $agentArguments += "--collect-reliability-events" } else { $agentArguments += "--no-collect-reliability-events" }
-& $stagedExecutable @agentArguments
-if ($LASTEXITCODE -ne 0) {
+function Invoke-MonitorTest([string]$Code) {
+    $agentArguments = @("--server-url", $ServerUrl, "--config-path", $configPath, "--once")
+    if (-not [string]::IsNullOrWhiteSpace($Code)) { $agentArguments += @("--device-code", $Code) }
+    if ($CollectProcesses) { $agentArguments += "--collect-processes" } else { $agentArguments += "--no-collect-processes" }
+    if ($CollectReliabilityEvents) { $agentArguments += "--collect-reliability-events" } else { $agentArguments += "--no-collect-reliability-events" }
+    & $stagedExecutable @agentArguments | Out-Host
+    return ($LASTEXITCODE -eq 0)
+}
+
+$testPassed = Invoke-MonitorTest $DeviceCode
+if (-not $testPassed -and $hasExistingRegistration -and [string]::IsNullOrWhiteSpace($DeviceCode)) {
+    # The saved key may have been revoked, or the computer removed from the dashboard.
+    Write-Host ""
+    Write-Host "This computer's saved connection was not accepted." -ForegroundColor Yellow
+    Write-Host "If you used Revoke key or Remove in the dashboard, generate a new device code in Agent setup and paste it here."
+    Write-Host "Also check that the server address is right: $ServerUrl"
+    $DeviceCode = (Read-Host "Paste a new 12-character device code (or press Enter to cancel)").Trim().ToUpperInvariant()
+    if (-not [string]::IsNullOrWhiteSpace($DeviceCode)) {
+        if (($DeviceCode -replace '-', '') -notmatch '^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{12}$') {
+            Remove-Item -LiteralPath $stagedExecutable -Force -ErrorAction SilentlyContinue
+            throw "Device code must contain 12 valid letters or numbers."
+        }
+        $testPassed = Invoke-MonitorTest $DeviceCode
+    }
+}
+if (-not $testPassed) {
     Remove-Item -LiteralPath $stagedExecutable -Force -ErrorAction SilentlyContinue
-    throw "The monitor test failed. The currently installed copy was not replaced. Generate a new device code only if this computer is not already connected."
+    throw "The monitor could not connect, so nothing was changed. Check the server address and that this computer is online. If the device code expired (codes last 15 minutes), generate a new one in Agent setup and run the installer again."
 }
 
 Stop-InstalledMonitor

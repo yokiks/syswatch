@@ -157,6 +157,32 @@ def test_windows_agent_download_requires_login_and_serves_bundle(tmp_path: Path)
     assert "SysWatch-Agent-Windows.zip" in response.headers["content-disposition"]
 
 
+def test_windows_agent_download_redirects_or_explains_when_not_bundled(tmp_path: Path) -> None:
+    missing = tmp_path / "missing.zip"
+    main_module.settings = Settings(
+        host="127.0.0.1", port=8000, database_path=tmp_path / "redirect.db",
+        agent_download_path=missing,
+        agent_download_url="https://downloads.example.com/SysWatch-Agent-Windows.zip",
+    )
+    with AdminTestClient(main_module.app) as client:
+        redirected = client.get("/api/v1/downloads/agent/windows", follow_redirects=False)
+        release = client.get("/api/v1/agent/release")
+    assert redirected.status_code == 302
+    assert redirected.headers["location"] == "https://downloads.example.com/SysWatch-Agent-Windows.zip"
+    assert release.json()["download_available"] is True
+
+    main_module.settings = Settings(
+        host="127.0.0.1", port=8000, database_path=tmp_path / "unavailable.db",
+        agent_download_path=missing,
+    )
+    with AdminTestClient(main_module.app) as client:
+        unavailable = client.get("/api/v1/downloads/agent/windows")
+        release = client.get("/api/v1/agent/release")
+    assert unavailable.status_code == 503
+    assert "not set up" in unavailable.json()["detail"]
+    assert release.json()["download_available"] is False
+
+
 def test_registered_agent_can_submit_and_appear_in_machine_list(tmp_path: Path) -> None:
     with build_client(tmp_path) as client:
         registration = client.post(
@@ -186,7 +212,9 @@ def test_registered_agent_can_submit_and_appear_in_machine_list(tmp_path: Path) 
     assert machines.json()[0]["cpu_percent"] == 42.5
     assert machines.json()[0]["agent_compatibility"] == "update_available"
     assert release.status_code == 200
-    assert release.json() == {
+    release_body = release.json()
+    assert isinstance(release_body.pop("download_available"), bool)
+    assert release_body == {
         "recommended_version": "0.23.0",
         "minimum_supported_version": "0.4.0",
         "download_url": "/api/v1/downloads/agent/windows",
