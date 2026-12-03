@@ -115,6 +115,7 @@ CREATE TABLE IF NOT EXISTS notification_preferences (
     browser_notifications_enabled INTEGER NOT NULL DEFAULT 0,
     notify_critical INTEGER NOT NULL DEFAULT 1,
     notify_warning INTEGER NOT NULL DEFAULT 0,
+    email_alerts_enabled INTEGER NOT NULL DEFAULT 0,
     updated_at TEXT NOT NULL,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
@@ -263,6 +264,14 @@ CREATE TABLE IF NOT EXISTS alerts (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_one_open_alert_per_rule_machine
 ON alerts(machine_id, alert_rule_id)
 WHERE status IN ('active', 'acknowledged');
+
+-- One row per alert that has been emailed, so each alert is sent at most once.
+CREATE TABLE IF NOT EXISTS alert_emails (
+    alert_id BIGINT PRIMARY KEY,
+    recipient TEXT NOT NULL,
+    sent_at TEXT NOT NULL,
+    FOREIGN KEY (alert_id) REFERENCES alerts(id) ON DELETE CASCADE
+);
 """
 
 POSTGRES_SCHEMA = SCHEMA.replace(
@@ -304,6 +313,10 @@ def initialize_database(database_path: DatabaseTarget) -> None:
             connection.execute(
                 "ALTER TABLE metric_samples ADD COLUMN IF NOT EXISTS processes_json TEXT"
             )
+            connection.execute(
+                "ALTER TABLE notification_preferences "
+                "ADD COLUMN IF NOT EXISTS email_alerts_enabled INTEGER NOT NULL DEFAULT 0"
+            )
             for column_definition in (
                 "disk_read_bytes BIGINT",
                 "disk_write_bytes BIGINT",
@@ -321,6 +334,7 @@ def initialize_database(database_path: DatabaseTarget) -> None:
             _migrate_users_table(connection)
             _migrate_machines_table(connection)
             _migrate_metric_samples_table(connection)
+            _migrate_notification_preferences_table(connection)
         connection.execute(
             "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users(email) WHERE email IS NOT NULL"
         )
@@ -647,6 +661,7 @@ def get_notification_preferences(
             "browser_notifications_enabled": bool(row["browser_notifications_enabled"]),
             "notify_critical": bool(row["notify_critical"]),
             "notify_warning": bool(row["notify_warning"]),
+            "email_alerts_enabled": bool(row["email_alerts_enabled"]),
             "updated_at": row["updated_at"],
         }
 
@@ -662,12 +677,13 @@ def update_notification_preferences(
             """
             INSERT INTO notification_preferences (
                 user_id, browser_notifications_enabled,
-                notify_critical, notify_warning, updated_at
-            ) VALUES (?, ?, ?, ?, ?)
+                notify_critical, notify_warning, email_alerts_enabled, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?)
             ON CONFLICT(user_id) DO UPDATE SET
                 browser_notifications_enabled = excluded.browser_notifications_enabled,
                 notify_critical = excluded.notify_critical,
                 notify_warning = excluded.notify_warning,
+                email_alerts_enabled = excluded.email_alerts_enabled,
                 updated_at = excluded.updated_at
             """,
             (
@@ -675,6 +691,7 @@ def update_notification_preferences(
                 int(values["browser_notifications_enabled"]),
                 int(values["notify_critical"]),
                 int(values["notify_warning"]),
+                int(values.get("email_alerts_enabled", False)),
                 now,
             ),
         )
@@ -1151,6 +1168,15 @@ def clear_machine_telemetry(
             "reliability_events": int(counts["reliability_events"]),
             "alerts": int(counts["alerts"]),
         }
+
+
+def _migrate_notification_preferences_table(connection: sqlite3.Connection) -> None:
+    columns = {row[1] for row in connection.execute("PRAGMA table_info(notification_preferences)")}
+    if "email_alerts_enabled" not in columns:
+        connection.execute(
+            "ALTER TABLE notification_preferences "
+            "ADD COLUMN email_alerts_enabled INTEGER NOT NULL DEFAULT 0"
+        )
 
 
 def _migrate_users_table(connection: sqlite3.Connection) -> None:
@@ -2001,6 +2027,52 @@ def _sync_offline_alerts(connection: _ConnectionAdapter) -> None:
                     """,
                     (machine["id"], rule["id"], now.isoformat(), age_seconds),
                 )
+
+
+def claim_alert_emails(database_path: DatabaseTarget, opened_since: str) -> list[dict[str, Any]]:
+    """Return alerts that should be emailed now, and record them so each is sent only once.
+
+    An alert qualifies when it is still active, opened at or after `opened_since`, and the
+    computer's owner turned on email alerts for its severity and has a verified email.
+    """
+    with closing(_connect(database_path)) as connection:
+        _sync_offline_alerts(connection)
+        rows = [
+            dict(row)
+            for row in connection.execute(
+                """
+                SELECT alerts.id AS alert_id, alerts.opened_at, alerts.peak_value,
+                       alert_rules.name AS rule_name, alert_rules.metric,
+                       alert_rules.threshold, alert_rules.severity,
+                       machines.hostname, machines.display_name AS machine_display_name,
+                       users.email, users.display_name AS user_display_name
+                FROM alerts
+                JOIN alert_rules ON alert_rules.id = alerts.alert_rule_id
+                JOIN machines ON machines.id = alerts.machine_id
+                JOIN users ON users.id = machines.owner_user_id
+                JOIN notification_preferences prefs ON prefs.user_id = users.id
+                WHERE alerts.status = 'active'
+                  AND alerts.opened_at >= ?
+                  AND prefs.email_alerts_enabled = 1
+                  AND users.is_active = 1
+                  AND users.email IS NOT NULL
+                  AND users.email_verified = 1
+                  AND ((alert_rules.severity = 'critical' AND prefs.notify_critical = 1)
+                    OR (alert_rules.severity = 'warning' AND prefs.notify_warning = 1))
+                  AND NOT EXISTS (SELECT 1 FROM alert_emails WHERE alert_emails.alert_id = alerts.id)
+                ORDER BY alerts.id
+                """,
+                (opened_since,),
+            )
+        ]
+        now = datetime.now(timezone.utc).isoformat()
+        for row in rows:
+            connection.execute(
+                "INSERT INTO alert_emails (alert_id, recipient, sent_at) VALUES (?, ?, ?)",
+                (row["alert_id"], row["email"], now),
+            )
+        connection.commit()
+        return rows
 
 
 def get_alerts(

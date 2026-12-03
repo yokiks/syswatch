@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import csv
 import io
@@ -20,6 +21,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from pydantic import BaseModel, Field
 
+from app.alert_emails import run_alert_email_loop
 from app.config import Settings, get_settings
 from app.database import (
     database_is_healthy,
@@ -310,6 +312,7 @@ class NotificationPreferences(BaseModel):
     browser_notifications_enabled: bool
     notify_critical: bool
     notify_warning: bool
+    email_alerts_enabled: bool = False
     updated_at: str | None = None
 
 
@@ -317,6 +320,7 @@ class NotificationPreferencesUpdate(BaseModel):
     browser_notifications_enabled: bool
     notify_critical: bool
     notify_warning: bool
+    email_alerts_enabled: bool = False
 
 
 class MachineDisplayNameUpdate(BaseModel):
@@ -484,7 +488,11 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     prune_old_metric_samples(settings.database_path, retention_days=7)
     prune_expired_security_records(settings.database_path)
     rate_limiter.clear()
-    yield
+    alert_email_task = asyncio.create_task(run_alert_email_loop(lambda: settings))
+    try:
+        yield
+    finally:
+        alert_email_task.cancel()
 
 
 app = FastAPI(
