@@ -129,7 +129,7 @@ class MachineBaselineResponse(BaseModel):
 
 class MachineDailySummaryResponse(BaseModel):
     machine_id: str
-    hours: Literal[24] = 24
+    hours: Literal[24, 168] = 24
     sample_count: int
     coverage_percent: float
     average_cpu_percent: float | None = None
@@ -1533,17 +1533,22 @@ def machine_monitoring_coverage(
 )
 def machine_daily_summary(
     machine_id: str,
+    hours: int = 24,
     user: dict = Depends(require_user),
 ) -> MachineDailySummaryResponse:
+    if hours not in (24, 168):
+        raise HTTPException(status_code=HTTP_422_UNPROCESSABLE, detail="hours must be 24 or 168")
+    period = "24 hours" if hours == 24 else "7 days"
     daily = get_machine_daily_summary(
         settings.database_path,
         machine_id,
         owner_scope(user),
+        hours=hours,
     )
     if daily is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Machine not found")
 
-    coverage = machine_monitoring_coverage(machine_id, 24, user)
+    coverage = machine_monitoring_coverage(machine_id, hours, user)
     sample_count = int(daily["sample_count"])
     active_alerts = int(daily["active_alerts"])
     reliability_events = int(daily["reliability_events"])
@@ -1562,8 +1567,8 @@ def machine_daily_summary(
 
     if sample_count == 0:
         recap_status: Literal["clear", "review", "incomplete", "no_data"] = "no_data"
-        headline = "No 24-hour telemetry yet"
-        summary = "SysWatch has no saved monitor readings for this computer in the last 24 hours."
+        headline = f"No readings in the last {period}"
+        summary = f"SysWatch has no saved monitor readings for this computer in the last {period}."
         recommendation = "Keep the computer and Windows monitor running, then return after new readings arrive automatically."
     elif active_alerts:
         recap_status = "review"
@@ -1578,11 +1583,11 @@ def machine_daily_summary(
     elif high_peaks:
         recap_status = "review"
         headline = f"{' and '.join(high_peaks).capitalize()} reached a high point"
-        summary = f"At least one saved reading crossed 90% during the last 24 hours. A brief peak alone does not prove a sustained problem."
+        summary = f"At least one saved reading crossed 90% during the last {period}. A brief peak alone does not prove a sustained problem."
         recommendation = "Compare the history chart and alert timeline to see whether the high reading continued before taking action."
     elif coverage.coverage_percent < 50:
         recap_status = "incomplete"
-        headline = "The 24-hour picture is incomplete"
+        headline = f"The {period} picture is incomplete"
         summary = f"SysWatch received {coverage.coverage_percent:.1f}% of the expected readings since monitoring began in this period. Missing time is not healthy or idle time."
         recommendation = "Keep the computer and Windows monitor running so the next recap has enough continuous data."
     else:
@@ -1596,6 +1601,7 @@ def machine_daily_summary(
 
     return MachineDailySummaryResponse(
         machine_id=machine_id,
+        hours=hours,
         sample_count=sample_count,
         coverage_percent=coverage.coverage_percent,
         average_cpu_percent=rounded(daily["average_cpu_percent"]),

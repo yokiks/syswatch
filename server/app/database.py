@@ -1866,8 +1866,9 @@ def get_machine_daily_summary(
     database_path: DatabaseTarget,
     identifier: str,
     owner_user_id: int | None = None,
+    hours: int = 24,
 ) -> dict[str, Any] | None:
-    cutoff = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
+    cutoff = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
     with closing(_connect(database_path)) as connection:
         machine = connection.execute(
             """

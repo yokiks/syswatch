@@ -91,7 +91,7 @@ type MonitoringCoverage = {
 
 type DailySummary = {
   machine_id: string;
-  hours: 24;
+  hours: 24 | 168;
   sample_count: number;
   coverage_percent: number;
   average_cpu_percent: number | null;
@@ -569,6 +569,19 @@ type DeviceHealthAssessment = {
   insights: DeviceHealthInsight[];
 };
 
+/** Track from 0 to a little past the highest value, with ticks for typical and usual high and a dot for now. */
+function BaselineRangeBar({ current, typical, high, percent }: { current: number; typical: number; high: number; percent: boolean }) {
+  const top = percent ? 100 : Math.max(current, high, 1) * 1.2;
+  const position = (value: number) => `${Math.min(100, Math.max(0, (value / top) * 100))}%`;
+  const tone = current > high ? "above" : current > typical ? "middle" : "below";
+  return <div className="baseline-range" aria-hidden="true">
+    <span className="baseline-range-usual" style={{ left: 0, width: position(high) }} />
+    <span className="baseline-range-tick typical" style={{ left: position(typical) }} />
+    <span className="baseline-range-tick high" style={{ left: position(high) }} />
+    <span className={`baseline-range-now ${tone}`} style={{ left: position(current) }} />
+  </div>;
+}
+
 function explainReliabilityEvent(event: ReliabilityEvent) {
   const provider = event.provider.toLocaleLowerCase();
   if (event.event_id === 41 || event.event_id === 6008) {
@@ -951,6 +964,8 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
   const [reportHours, setReportHours] = useState<24 | 168>(24);
   const [reportDownload, setReportDownload] = useState<"csv" | "pdf" | null>(null);
   const [reportNotice, setReportNotice] = useState("");
+  const [reportPreview, setReportPreview] = useState<DailySummary | null>(null);
+  const [reportPreviewLoading, setReportPreviewLoading] = useState(false);
   const [users, setUsers] = useState<HumanUser[]>([]);
   const [platformOverview, setPlatformOverview] = useState<PlatformOverview | null>(null);
   const [maintenanceStatus, setMaintenanceStatus] = useState<MaintenanceStatus | null>(null);
@@ -1290,6 +1305,27 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
     };
   }, [selectedMachineId]);
 
+  // Reports page: preview what the CSV/PDF will contain for the chosen computer and range.
+  useEffect(() => {
+    if (activePage !== "reports" || !selectedMachineId) return;
+    let cancelled = false;
+    setReportPreviewLoading(true);
+    void (async () => {
+      try {
+        const response = await apiFetch(`${apiBaseUrl}/v1/machines/${selectedMachineId}/daily-summary?hours=${reportHours}`);
+        if (!response.ok) throw new Error(`Report preview request failed with HTTP ${response.status}.`);
+        if (!cancelled) setReportPreview((await response.json()) as DailySummary);
+      } catch {
+        if (!cancelled) setReportPreview(null);
+      } finally {
+        if (!cancelled) setReportPreviewLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [activePage, selectedMachineId, reportHours]);
+
   useEffect(() => {
     if (!selectedMachineId) {
       setBaseline(null);
@@ -1394,6 +1430,17 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
   const onlineMachines = machines.filter((machine) => machine.status === "online").length;
   const servicesConnected = serviceState.kind === "connected";
   const unresolvedAlerts = alerts.filter((alert) => alert.status !== "resolved");
+  const weekAgo = Date.now() - 7 * 86_400_000;
+  const resolvedThisWeek = alerts.filter((alert) => alert.resolved_at && new Date(alert.resolved_at).getTime() >= weekAgo);
+  const alertStats = {
+    active: alerts.filter((alert) => alert.status === "active").length,
+    acknowledged: alerts.filter((alert) => alert.status === "acknowledged").length,
+    critical: unresolvedAlerts.filter((alert) => alert.severity === "critical").length,
+    resolvedThisWeek: resolvedThisWeek.length,
+    averageFixSeconds: resolvedThisWeek.length
+      ? resolvedThisWeek.reduce((total, alert) => total + (new Date(alert.resolved_at as string).getTime() - new Date(alert.opened_at).getTime()) / 1000, 0) / resolvedThisWeek.length
+      : null,
+  };
   const filteredAlerts = alerts.filter((alert) =>
     (alertStatusFilter === "all" || alert.status === alertStatusFilter)
     && (alertSeverityFilter === "all" || alert.severity === alertSeverityFilter)
@@ -1408,11 +1455,34 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
   const latestHealthCheck = healthChecks[0];
   const healthScoreChange = healthChecks.length >= 2 ? healthChecks[0].score - healthChecks[1].score : null;
   const troubleshootingGuide = troubleshootingIssue ? buildTroubleshootingGuide(troubleshootingIssue, sample, selectedMachine?.status, reliabilityEvents, latestHealthCheck) : null;
+  const reliabilityCounts = (["Shutdown", "Application", "Service", "Storage"] as const).map((category) => ({
+    category,
+    count: reliabilityEvents.filter((event) => explainReliabilityEvent(event).category === category).length,
+  }));
+  const reliabilityOther = reliabilityEvents.length - reliabilityCounts.reduce((total, item) => total + item.count, 0);
+  const reliabilityShutdowns = reliabilityCounts[0].count;
+  const reliabilityVerdict = reliabilityEvents.length === 0
+    ? { tone: "stable", title: "Stable", detail: "No crashes, unexpected shutdowns, or failed services in this time range." }
+    : reliabilityShutdowns > 0 || reliabilityEvents.length >= 6
+      ? { tone: "unstable", title: "Needs a look", detail: reliabilityShutdowns > 0 ? `Windows did not shut down normally ${reliabilityShutdowns} time${reliabilityShutdowns === 1 ? "" : "s"}. Check power and what was running before each restart.` : "Errors are repeating. Look for the same category or app below." }
+      : { tone: "mostly", title: "Mostly stable", detail: "A few errors were recorded. One-off errors are common; watch whether they repeat." };
+  // Timeline: one bar per day (7 days) or per 3 hours (24 hours), oldest on the left.
+  const reliabilityBucketHours = reliabilityRange === 168 ? 24 : 3;
+  const reliabilityBucketCount = reliabilityRange / reliabilityBucketHours;
+  const reliabilityTimelineEnd = reliabilityRange === 168 ? (() => { const end = new Date(); end.setHours(24, 0, 0, 0); return end.getTime(); })() : Math.ceil(Date.now() / 3_600_000) * 3_600_000;
+  const reliabilityTimeline = Array.from({ length: reliabilityBucketCount }, (_, index) => {
+    const start = reliabilityTimelineEnd - (reliabilityBucketCount - index) * reliabilityBucketHours * 3_600_000;
+    const end = start + reliabilityBucketHours * 3_600_000;
+    const events = reliabilityEvents.filter((event) => { const time = new Date(event.occurred_at).getTime(); return time >= start && time < end; });
+    const label = reliabilityRange === 168 ? new Date(start).toLocaleDateString(undefined, { weekday: "short" }) : new Date(start).toLocaleTimeString(undefined, { hour: "numeric" });
+    return { start, label, count: events.length, critical: events.some((event) => event.level === 1) };
+  });
+  const reliabilityTimelineMax = Math.max(1, ...reliabilityTimeline.map((bucket) => bucket.count));
   const baselineComparisons = baseline?.ready && sample && baseline.cpu_percent && baseline.ram_percent && baseline.disk_activity_bytes_per_second && baseline.network_activity_bytes_per_second ? [
-    { name: "CPU", current: `${sample.cpu_percent.toFixed(1)}%`, typical: `${baseline.cpu_percent.median.toFixed(1)}%`, high: `${baseline.cpu_percent.p90.toFixed(1)}%`, ...compareToBaseline(sample.cpu_percent, baseline.cpu_percent, 10, 1.35) },
-    { name: "Memory", current: `${sample.ram_percent.toFixed(1)}%`, typical: `${baseline.ram_percent.median.toFixed(1)}%`, high: `${baseline.ram_percent.p90.toFixed(1)}%`, ...compareToBaseline(sample.ram_percent, baseline.ram_percent, 8, 1.15) },
-    { name: "Disk activity", current: formatRate(sample.disk_read_bytes_per_second + sample.disk_write_bytes_per_second), typical: formatRate(baseline.disk_activity_bytes_per_second.median), high: formatRate(baseline.disk_activity_bytes_per_second.p90), ...compareToBaseline(sample.disk_read_bytes_per_second + sample.disk_write_bytes_per_second, baseline.disk_activity_bytes_per_second, 5 * 1024 ** 2, 2) },
-    { name: "Network activity", current: formatRate(sample.network_rx_bytes_per_second + sample.network_tx_bytes_per_second), typical: formatRate(baseline.network_activity_bytes_per_second.median), high: formatRate(baseline.network_activity_bytes_per_second.p90), ...compareToBaseline(sample.network_rx_bytes_per_second + sample.network_tx_bytes_per_second, baseline.network_activity_bytes_per_second, 1024 ** 2, 2) },
+    { name: "CPU", values: { current: sample.cpu_percent, typical: baseline.cpu_percent.median, high: baseline.cpu_percent.p90, percent: true }, current: `${sample.cpu_percent.toFixed(1)}%`, typical: `${baseline.cpu_percent.median.toFixed(1)}%`, high: `${baseline.cpu_percent.p90.toFixed(1)}%`, ...compareToBaseline(sample.cpu_percent, baseline.cpu_percent, 10, 1.35) },
+    { name: "Memory", values: { current: sample.ram_percent, typical: baseline.ram_percent.median, high: baseline.ram_percent.p90, percent: true }, current: `${sample.ram_percent.toFixed(1)}%`, typical: `${baseline.ram_percent.median.toFixed(1)}%`, high: `${baseline.ram_percent.p90.toFixed(1)}%`, ...compareToBaseline(sample.ram_percent, baseline.ram_percent, 8, 1.15) },
+    { name: "Disk activity", values: { current: sample.disk_read_bytes_per_second + sample.disk_write_bytes_per_second, typical: baseline.disk_activity_bytes_per_second.median, high: baseline.disk_activity_bytes_per_second.p90, percent: false }, current: formatRate(sample.disk_read_bytes_per_second + sample.disk_write_bytes_per_second), typical: formatRate(baseline.disk_activity_bytes_per_second.median), high: formatRate(baseline.disk_activity_bytes_per_second.p90), ...compareToBaseline(sample.disk_read_bytes_per_second + sample.disk_write_bytes_per_second, baseline.disk_activity_bytes_per_second, 5 * 1024 ** 2, 2) },
+    { name: "Network activity", values: { current: sample.network_rx_bytes_per_second + sample.network_tx_bytes_per_second, typical: baseline.network_activity_bytes_per_second.median, high: baseline.network_activity_bytes_per_second.p90, percent: false }, current: formatRate(sample.network_rx_bytes_per_second + sample.network_tx_bytes_per_second), typical: formatRate(baseline.network_activity_bytes_per_second.median), high: formatRate(baseline.network_activity_bytes_per_second.p90), ...compareToBaseline(sample.network_rx_bytes_per_second + sample.network_tx_bytes_per_second, baseline.network_activity_bytes_per_second, 1024 ** 2, 2) },
   ] : [];
   // One card per computer on the Overview page, coloured by the same health rules as the main score.
   const fleet = machines.map((machine) => {
@@ -2127,6 +2197,7 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
                   <div><span>{comparison.name}</span><i>{comparison.label}</i></div>
                   <strong>{comparison.current}</strong>
                   <p>{comparison.detail}</p>
+                  <BaselineRangeBar {...comparison.values} />
                   <dl><div><dt>Typical</dt><dd>{comparison.typical}</dd></div><div><dt>Usual high</dt><dd>{comparison.high}</dd></div></dl>
                 </article>)}
               </div>
@@ -2256,6 +2327,36 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
           </>}
 
           {showPage("performance") && <>
+          <section className="panel history-panel" aria-labelledby="history-title">
+            <div className="panel-heading history-heading">
+              <div><span className="panel-kicker">Stored telemetry</span><h2 id="history-title">CPU and memory history</h2></div>
+              <div className="range-switch" aria-label="History time range">
+                <button type="button" className={historyRange === 1 ? "active" : ""} onClick={() => setHistoryRange(1)}>1 hour</button>
+                <button type="button" className={historyRange === 24 ? "active" : ""} onClick={() => setHistoryRange(24)}>24 hours</button>
+              </div>
+            </div>
+            <div className="chart-legend" aria-label="Chart legend"><span className="cpu"><i />CPU</span><span className="ram"><i />Memory</span><span className="alert-mark"><i />Alert</span><span className="event-mark"><i />Reliability event</span><small>{history.length} stored sample{history.length === 1 ? "" : "s"}</small></div>
+            {monitoringCoverage && <div className={`coverage-summary ${monitoringCoverage.status}`}>
+              <article><small>Data coverage</small><strong>{monitoringCoverage.coverage_percent.toFixed(1)}%</strong><span>{monitoringCoverage.status === "complete" ? "Continuous enough for reliable trends" : monitoringCoverage.status === "partial" ? "Some readings are missing" : monitoringCoverage.status === "sparse" ? "Large parts of this range are missing" : "No readings in this range"}</span></article>
+              <article><small>Samples received</small><strong>{monitoringCoverage.received_samples}<i>/ {monitoringCoverage.expected_samples}</i></strong><span>Expected every 30 seconds since the first available sample</span></article>
+              <article><small>Largest collection gap</small><strong>{formatDuration(monitoringCoverage.largest_gap_seconds)}</strong><span>{monitoringCoverage.latest_sample_at ? `Latest sample ${formatRelativeTime(monitoringCoverage.latest_sample_at)}` : "Connect the Windows monitor to begin collecting"}</span></article>
+            </div>}
+            {monitoringCoverage && monitoringCoverage.status !== "complete" && <p className="coverage-guidance">A missing period means SysWatch did not receive samples; it does not mean the computer was healthy or idle. Check whether the computer and Windows monitor stayed running.</p>}
+            {historyLoading && history.length === 0 ? (
+              <div className="empty-panel"><strong>Loading history</strong><span>Reading stored samples for the selected machine.</span></div>
+            ) : history.length >= 2 ? (
+              <HistoryChart
+                samples={history}
+                alerts={alerts.filter((alert) => alert.machine_id === selectedMachineId)}
+                reliabilityEvents={reliabilityEvents}
+              />
+            ) : (
+              <div className="empty-panel"><strong>More history is needed</strong><span>Keep the agent running. The chart appears after at least two samples exist in this time range.</span></div>
+            )}
+          </section>
+          </>}
+
+          {showPage("performance") && <>
           <section className="panel drive-panel" aria-labelledby="drive-panel-title">
             <div className="panel-heading">
               <div><span className="panel-kicker">Storage capacity by drive</span><h2 id="drive-panel-title">Drive space</h2></div>
@@ -2323,6 +2424,24 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
                 <button type="button" className={reliabilityRange === 168 ? "active" : ""} onClick={() => setReliabilityRange(168)}>7 days</button>
               </div>
             </div>
+            {!reliabilityLoading && (reliabilityEvents.length > 0 || selectedMachine?.reliability_monitoring_enabled) && <div className="reliability-overview">
+              <div className={`reliability-verdict ${reliabilityVerdict.tone}`}>
+                <span>{reliabilityRange === 168 ? "Last 7 days" : "Last 24 hours"}</span>
+                <strong>{reliabilityVerdict.title}</strong>
+                <p>{reliabilityVerdict.detail}</p>
+              </div>
+              <div className="reliability-counts">
+                {reliabilityCounts.map((item) => <div className={item.count ? "has-events" : ""} key={item.category}><strong>{item.count}</strong><span>{item.category === "Shutdown" ? "Unexpected shutdowns" : item.category === "Application" ? "App crashes" : item.category === "Service" ? "Service failures" : "Storage warnings"}</span></div>)}
+                {reliabilityOther > 0 && <div className="has-events"><strong>{reliabilityOther}</strong><span>Other errors</span></div>}
+              </div>
+              <div className="reliability-timeline" role="img" aria-label={`Events per ${reliabilityRange === 168 ? "day" : "3 hours"}: ${reliabilityTimeline.map((bucket) => `${bucket.label} ${bucket.count}`).join(", ")}`}>
+                {reliabilityTimeline.map((bucket) => <div key={bucket.start} title={`${bucket.count} event${bucket.count === 1 ? "" : "s"}`}>
+                  <span className="reliability-bar-track"><i className={bucket.critical ? "critical" : ""} style={{ height: bucket.count ? `${Math.max(12, (bucket.count / reliabilityTimelineMax) * 100)}%` : 0 }} /></span>
+                  <b>{bucket.count || ""}</b>
+                  <small>{bucket.label}</small>
+                </div>)}
+              </div>
+            </div>}
             {reliabilityLoading ? <div className="empty-panel"><strong>Checking Windows reliability</strong><span>Reading recent owner-scoped event metadata.</span></div> : reliabilityEvents.length ? <div className="reliability-list">
               {reliabilityEvents.slice(0, 12).map((event) => {
                 const explanation = explainReliabilityEvent(event);
@@ -2339,36 +2458,6 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
               })}
             </div> : selectedMachine?.reliability_monitoring_enabled ? <div className="reliability-clear-state"><span>✓</span><div><strong>No critical Windows reliability events found</strong><small>Nothing matching the limited System and Application error filter was received in this time range.</small></div></div> : <div className="process-disabled-state"><div><strong>Reliability monitoring is off</strong><span>General performance monitoring still works. Rerun the Windows monitor installer and answer Yes to Windows reliability monitoring to see crash, shutdown, service, and storage event summaries.</span></div><a className="table-action-button" href="#setup">Go to Agent setup</a></div>}
             <p className="process-privacy-note">SysWatch stores only provider, event ID, record ID, severity, channel, and time for seven days. Full event messages and personal details remain on the Windows computer.</p>
-          </section>
-          </>}
-
-          {showPage("performance") && <>
-          <section className="panel history-panel" aria-labelledby="history-title">
-            <div className="panel-heading history-heading">
-              <div><span className="panel-kicker">Stored telemetry</span><h2 id="history-title">CPU and memory history</h2></div>
-              <div className="range-switch" aria-label="History time range">
-                <button type="button" className={historyRange === 1 ? "active" : ""} onClick={() => setHistoryRange(1)}>1 hour</button>
-                <button type="button" className={historyRange === 24 ? "active" : ""} onClick={() => setHistoryRange(24)}>24 hours</button>
-              </div>
-            </div>
-            <div className="chart-legend" aria-label="Chart legend"><span className="cpu"><i />CPU</span><span className="ram"><i />Memory</span><span className="alert-mark"><i />Alert</span><span className="event-mark"><i />Reliability event</span><small>{history.length} stored sample{history.length === 1 ? "" : "s"}</small></div>
-            {monitoringCoverage && <div className={`coverage-summary ${monitoringCoverage.status}`}>
-              <article><small>Data coverage</small><strong>{monitoringCoverage.coverage_percent.toFixed(1)}%</strong><span>{monitoringCoverage.status === "complete" ? "Continuous enough for reliable trends" : monitoringCoverage.status === "partial" ? "Some readings are missing" : monitoringCoverage.status === "sparse" ? "Large parts of this range are missing" : "No readings in this range"}</span></article>
-              <article><small>Samples received</small><strong>{monitoringCoverage.received_samples}<i>/ {monitoringCoverage.expected_samples}</i></strong><span>Expected every 30 seconds since the first available sample</span></article>
-              <article><small>Largest collection gap</small><strong>{formatDuration(monitoringCoverage.largest_gap_seconds)}</strong><span>{monitoringCoverage.latest_sample_at ? `Latest sample ${formatRelativeTime(monitoringCoverage.latest_sample_at)}` : "Connect the Windows monitor to begin collecting"}</span></article>
-            </div>}
-            {monitoringCoverage && monitoringCoverage.status !== "complete" && <p className="coverage-guidance">A missing period means SysWatch did not receive samples; it does not mean the computer was healthy or idle. Check whether the computer and Windows monitor stayed running.</p>}
-            {historyLoading && history.length === 0 ? (
-              <div className="empty-panel"><strong>Loading history</strong><span>Reading stored samples for the selected machine.</span></div>
-            ) : history.length >= 2 ? (
-              <HistoryChart
-                samples={history}
-                alerts={alerts.filter((alert) => alert.machine_id === selectedMachineId)}
-                reliabilityEvents={reliabilityEvents}
-              />
-            ) : (
-              <div className="empty-panel"><strong>More history is needed</strong><span>Keep the agent running. The chart appears after at least two samples exist in this time range.</span></div>
-            )}
           </section>
           </>}
 
@@ -2409,6 +2498,12 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
               <div className="panel-heading">
                 <div><span className="panel-kicker">Performance conditions</span><h2>Alert history</h2></div>
                 <span className={`alert-count ${unresolvedAlerts.length ? "has-alerts" : ""}`}>{unresolvedAlerts.length} unresolved</span>
+              </div>
+              <div className="alert-stats">
+                <button type="button" className={`alert-stat ${alertStats.active ? "hot" : ""}`} onClick={() => setAlertStatusFilter("active")}><strong>{alertStats.active}</strong><span>Active{alertStats.critical ? ` · ${alertStats.critical} critical` : ""}</span></button>
+                <button type="button" className="alert-stat" onClick={() => setAlertStatusFilter("acknowledged")}><strong>{alertStats.acknowledged}</strong><span>Acknowledged, still open</span></button>
+                <button type="button" className="alert-stat good" onClick={() => setAlertStatusFilter("resolved")}><strong>{alertStats.resolvedThisWeek}</strong><span>Resolved in the last 7 days</span></button>
+                <div className="alert-stat"><strong>{alertStats.averageFixSeconds === null ? "--" : formatDuration(alertStats.averageFixSeconds)}</strong><span>Average time to resolve</span></div>
               </div>
               <div className="alert-filter-bar" aria-label="Alert history filters">
                 <label>Status<select value={alertStatusFilter} onChange={(event) => setAlertStatusFilter(event.target.value as "all" | AlertItem["status"])}><option value="all">All statuses</option><option value="active">Active</option><option value="acknowledged">Acknowledged</option><option value="resolved">Resolved</option></select></label>
@@ -2501,6 +2596,24 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
               </div>
             </div>
             {reportNotice && <p className="report-download-notice" role="status">{reportNotice}</p>}
+            <div className="report-preview" aria-live="polite">
+              <div className="report-preview-heading"><h3>What this report will contain</h3>{reportPreview && <span>{reportPreview.first_sample_at && reportPreview.latest_sample_at ? `${formatCapturedAt(reportPreview.first_sample_at)} – ${formatCapturedAt(reportPreview.latest_sample_at)}` : "No readings in this range"}</span>}</div>
+              {reportPreviewLoading && !reportPreview ? <div className="empty-panel"><strong>Reading this computer's saved data</strong><span>The preview appears in a moment.</span></div> : reportPreview ? <>
+                <div className="report-preview-grid">
+                  <article><span>Readings</span><strong>{reportPreview.sample_count.toLocaleString()}</strong><small>{reportPreview.coverage_percent.toFixed(0)}% of the expected readings</small><i className="report-meter"><b style={{ width: `${Math.min(100, reportPreview.coverage_percent)}%` }} /></i></article>
+                  <article><span>CPU average / peak</span><strong>{reportPreview.average_cpu_percent === null ? "--" : `${reportPreview.average_cpu_percent.toFixed(0)}%`} <small>/ {reportPreview.peak_cpu_percent === null ? "--" : `${reportPreview.peak_cpu_percent.toFixed(0)}%`}</small></strong></article>
+                  <article><span>Memory average / peak</span><strong>{reportPreview.average_ram_percent === null ? "--" : `${reportPreview.average_ram_percent.toFixed(0)}%`} <small>/ {reportPreview.peak_ram_percent === null ? "--" : `${reportPreview.peak_ram_percent.toFixed(0)}%`}</small></strong></article>
+                  <article><span>System drive peak</span><strong>{reportPreview.peak_disk_percent === null ? "--" : `${reportPreview.peak_disk_percent.toFixed(0)}%`}</strong></article>
+                  <article><span>Alerts opened / resolved</span><strong>{reportPreview.alerts_opened} <small>/ {reportPreview.alerts_resolved}</small></strong></article>
+                  <article><span>Reliability events</span><strong>{reportPreview.reliability_events}</strong></article>
+                </div>
+                <p className={`report-preview-verdict ${reportPreview.status}`}><strong>{reportPreview.headline}</strong> {reportPreview.summary}</p>
+              </> : <div className="empty-panel"><strong>No preview available</strong><span>Choose a computer that has sent readings.</span></div>}
+              <div className="report-formats">
+                <div><strong>CSV</strong><span>Every saved reading, one row each. Open it in Excel or Google Sheets to sort, filter, or make your own charts.</span></div>
+                <div><strong>PDF</strong><span>A short printable summary with charts, ready to hand in or attach to an email.</span></div>
+              </div>
+            </div>
             <p className="report-note">Backups preserve the complete SQLite database. Run <code>.\scripts\backup-syswatch.ps1</code> from the project root.</p>
           </section>
           </>}

@@ -5343,3 +5343,76 @@ h2 {
 .health-trend-chart {
   max-height: 260px;
 }
+
+/* ---- Reliability overview ---- */
+.reliability-overview { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 12px; margin-bottom: 14px; }
+.reliability-verdict { padding: 14px 16px; border: 1px solid #cfe8dc; border-radius: 10px; background: #f3fbf7; }
+.reliability-verdict.mostly { border-color: #ead8a9; background: #fffaf0; }
+.reliability-verdict.unstable { border-color: #edbdc5; background: #fff5f7; }
+.reliability-verdict span { color: #6f8790; font-size: 0.6rem; font-weight: 800; }
+.reliability-verdict strong { display: block; margin: 4px 0 6px; color: #24775a; font-size: 1.25rem; letter-spacing: -0.03em; }
+.reliability-verdict.mostly strong { color: #895f18; }
+.reliability-verdict.unstable strong { color: #9b3f4d; }
+.reliability-verdict p { margin: 0; color: #4f6e7b; font-size: 0.64rem; line-height: 1.5; }
+.reliability-counts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.reliability-counts div { padding: 10px 12px; border: 1px solid #e2eaed; border-radius: 9px; background: #f9fbfc; }
+.reliability-counts div.has-events { border-color: #edcfb0; background: #fff8f1; }
+.reliability-counts strong { display: block; color: #173d53; font-size: 1.15rem; }
+.reliability-counts div.has-events strong { color: #a4561c; }
+.reliability-counts span { color: #6f8790; font-size: 0.58rem; font-weight: 700; }
+.reliability-timeline { grid-column: 1 / -1; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; padding: 12px 12px 8px; border: 1px solid #e2eaed; border-radius: 10px; background: #fbfdfe; }
+.reliability-timeline > div { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; }
+.reliability-bar-track { position: relative; display: block; width: 100%; max-width: 38px; height: 56px; border-radius: 5px; background: #eef3f5; overflow: hidden; }
+.reliability-bar-track i { position: absolute; right: 0; bottom: 0; left: 0; border-radius: 5px 5px 0 0; background: #d9893f; }
+.reliability-bar-track i.critical { background: #c2485b; }
+.reliability-timeline b { min-height: 0.9em; color: #4d6b77; font-size: 0.56rem; }
+.reliability-timeline small { color: #8a9ba1; font-size: 0.52rem; white-space: nowrap; }
+
+/* ---- Alert summary strip ---- */
+.alert-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+.alert-stat { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; border: 1px solid #e2eaed; border-radius: 9px; background: #f9fbfc; color: inherit; text-align: left; }
+button.alert-stat { cursor: pointer; }
+button.alert-stat:hover { border-color: #b9cfd8; }
+button.alert-stat:focus-visible { outline: 2px solid #2b7fa8; outline-offset: 2px; }
+.alert-stat strong { color: #173d53; font-size: 1.2rem; letter-spacing: -0.03em; }
+.alert-stat span { color: #6f8790; font-size: 0.58rem; font-weight: 700; }
+.alert-stat.hot { border-color: #edbdc5; background: #fff5f7; }
+.alert-stat.hot strong { color: #9b3f4d; }
+.alert-stat.good strong { color: #24775a; }
+
+/* ---- Baseline range bar ---- */
+.baseline-range { position: relative; height: 10px; margin: 0 4px 14px; border-radius: 999px; background: #e7eef1; }
+.baseline-range-usual { position: absolute; top: 0; bottom: 0; border-radius: 999px; background: #cfe3ea; }
+.baseline-range-tick { position: absolute; top: -3px; width: 2px; height: 16px; margin-left: -1px; background: #6f8f9c; }
+.baseline-range-tick.high { background: #b08a3a; }
+.baseline-range-now { position: absolute; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border: 2px solid #fff; border-radius: 50%; background: #24775a; box-shadow: 0 0 0 1px #24775a; }
+.baseline-range-now.middle { background: #2b7fa8; box-shadow: 0 0 0 1px #2b7fa8; }
+.baseline-range-now.above { background: #c2485b; box-shadow: 0 0 0 1px #c2485b; }
+
+/* ---- Report preview ---- */
+.report-preview { margin-top: 16px; padding-top: 16px; border-top: 1px solid #e2eaed; }
+.report-preview-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.report-preview-heading h3 { margin: 0; color: #173d53; font-size: 0.82rem; }
+.report-preview-heading span { color: #7b8f96; font-size: 0.58rem; }
+.report-preview-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.report-preview-grid article { min-width: 0; padding: 11px 13px; border: 1px solid #e2eaed; border-radius: 9px; background: #f9fbfc; }
+.report-preview-grid article > span { display: block; color: #6f8790; font-size: 0.58rem; font-weight: 750; }
+.report-preview-grid article > strong { display: block; margin-top: 4px; color: #173d53; font-size: 1.1rem; letter-spacing: -0.03em; }
+.report-preview-grid article > strong small { color: #7b8f96; font-size: 0.7rem; font-weight: 700; }
+.report-preview-grid article > small { display: block; margin-top: 2px; color: #7b8f96; font-size: 0.55rem; }
+.report-meter { display: block; height: 5px; margin-top: 7px; border-radius: 999px; background: #e7eef1; overflow: hidden; }
+.report-meter b { display: block; height: 100%; border-radius: 999px; background: #2b7fa8; }
+.report-preview-verdict { margin: 10px 0 0; padding: 10px 12px; border-radius: 9px; background: #f3fbf7; color: #4f6e7b; font-size: 0.63rem; line-height: 1.5; }
+.report-preview-verdict.review { background: #fffaf0; }
+.report-preview-verdict.incomplete, .report-preview-verdict.no_data { background: #f4f7f8; }
+.report-preview-verdict strong { display: block; margin-bottom: 2px; color: #173d53; }
+.report-formats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+.report-formats div { padding: 10px 12px; border: 1px dashed #d3dfe4; border-radius: 9px; }
+.report-formats strong { display: block; color: #173d53; font-size: 0.68rem; }
+.report-formats span { color: #6f8790; font-size: 0.58rem; line-height: 1.45; }
+
+@media (max-width: 900px) {
+  .reliability-overview { grid-template-columns: 1fr; }
+  .alert-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .report-preview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

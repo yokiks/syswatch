@@ -568,6 +568,31 @@ def test_daily_summary_translates_owned_24_hour_history(tmp_path: Path) -> None:
     assert private_recap.status_code == 404
 
 
+def test_report_preview_can_cover_seven_days(tmp_path: Path) -> None:
+    with build_client(tmp_path) as client:
+        credentials = client.post("/api/v1/agent/register", json={"hostname": "week-machine"}).json()
+        headers = {"X-Machine-ID": credentials["machine_id"], "X-Agent-Key": credentials["agent_key"]}
+        now = datetime.now(timezone.utc)
+        for captured_at, cpu in ((now - timedelta(days=3), 80), (now - timedelta(minutes=1), 20)):
+            payload = sample_payload("week-machine")
+            payload["captured_at"] = captured_at.isoformat()
+            payload["cpu_percent"] = cpu
+            assert client.post("/api/v1/agent/metrics", json=payload, headers=headers).status_code == 201
+
+        url = f"/api/v1/machines/{credentials['machine_id']}/daily-summary"
+        day = client.get(url)
+        week = client.get(url, params={"hours": 168})
+        invalid = client.get(url, params={"hours": 48})
+
+    assert day.json()["hours"] == 24
+    assert day.json()["sample_count"] == 1
+    assert week.status_code == 200
+    assert week.json()["hours"] == 168
+    assert week.json()["sample_count"] == 2
+    assert week.json()["peak_cpu_percent"] == 80.0
+    assert invalid.status_code in (400, 422)
+
+
 def test_duplicate_hostname_registration_is_rejected(tmp_path: Path) -> None:
     with build_client(tmp_path) as client:
         first = client.post("/api/v1/agent/register", json={"hostname": "same-host"})
