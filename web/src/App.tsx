@@ -1,5 +1,7 @@
 import { type CSSProperties, type FormEvent, useEffect, useId, useRef, useState } from "react";
 
+import { useInstallPrompt } from "./installPrompt";
+
 type HealthResponse = {
   status: "healthy" | "unhealthy";
   service: string;
@@ -289,7 +291,7 @@ type ServiceState =
 
 type IconName =
   | "overview" | "performance" | "alerts" | "reports" | "services" | "setup" | "refresh"
-  | "start" | "health" | "baseline" | "reliability" | "troubleshoot" | "device" | "privacy" | "account" | "admin";
+  | "start" | "health" | "baseline" | "reliability" | "troubleshoot" | "device" | "privacy" | "account" | "admin" | "install";
 
 const iconPaths: Record<IconName, string> = {
   start: "M5 21V4M5 4h11l-2 4 2 4H5",
@@ -308,6 +310,7 @@ const iconPaths: Record<IconName, string> = {
   services: "M5 5h14v5H5zM5 14h14v5H5zM8 7.5h.01M8 16.5h.01",
   setup: "M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2 3.46-.09-.03a1.7 1.7 0 0 0-1.81.22l-.15.09a1.7 1.7 0 0 0-.82 1.68V22h-4v-.1a1.7 1.7 0 0 0-.82-1.68l-.15-.09a1.7 1.7 0 0 0-1.81-.22l-.09.03-2-3.46.06-.06A1.7 1.7 0 0 0 6.6 15v-.18a1.7 1.7 0 0 0-.99-1.55l-.08-.03v-4l.08-.03a1.7 1.7 0 0 0 .99-1.55v-.18a1.7 1.7 0 0 0-.34-1.88l-.06-.06 2-3.46.09.03a1.7 1.7 0 0 0 1.81-.22l.15-.09A1.7 1.7 0 0 0 11.07.1V0h4v.1a1.7 1.7 0 0 0 .82 1.68l.15.09a1.7 1.7 0 0 0 1.81.22l.09-.03 2 3.46-.06.06a1.7 1.7 0 0 0-.34 1.88v.18a1.7 1.7 0 0 0 .99 1.55l.08.03v4l-.08.03a1.7 1.7 0 0 0-.99 1.55z",
   refresh: "M20 11a8 8 0 1 0-2.34 5.66M20 4v7h-7",
+  install: "M12 3v11M7 9.5l5 5 5-5M4 20h16",
 };
 
 const dashboardPages = {
@@ -771,6 +774,7 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
       : window.location.origin;
   const [serviceState, setServiceState] = useState<ServiceState>({ kind: "loading" });
   const [machines, setMachines] = useState<MachineSummary[]>([]);
+  const { canInstall: canInstallApp, install: installApp } = useInstallPrompt();
   const [serverUnreachable, setServerUnreachable] = useState(false);
   const [selectedMachineId, setSelectedMachineId] = useState<string | null>(null);
   const [historyRange, setHistoryRange] = useState<1 | 24>(1);
@@ -1784,6 +1788,11 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
           {navLink("account", "account", "Account")}
           {isAdmin && navLink("platform-admin", "admin", "Platform admin")}
         </nav>
+
+        {canInstallApp && <button className="install-app-button" type="button" onClick={() => void installApp()}>
+          <Icon name="install" />
+          <span><strong>Install SysWatch app</strong><small>Open it from the Start menu or taskbar</small></span>
+        </button>}
 
         <div className="sidebar-status">
           <span className={`live-dot ${servicesConnected ? "online" : ""}`} />

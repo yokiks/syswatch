@@ -4976,3 +4976,60 @@ h2 {
   font-size: 0.9rem;
   overflow-wrap: anywhere;
 }
+
+/* "Install SysWatch app" button in the sidebar (shown only when the browser allows installing). */
+.install-app-button {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  margin-top: auto;
+  padding: 12px;
+  border: 1px solid #2f7fa3;
+  border-radius: 10px;
+  color: #e9f7fc;
+  background: #0f3048;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.install-app-button:hover {
+  background: #134263;
+}
+
+.install-app-button:focus-visible {
+  outline: 3px solid #5bc9eb;
+  outline-offset: 2px;
+}
+
+.install-app-button svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: #5bc9eb;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+}
+
+.install-app-button strong {
+  display: block;
+  font-size: 0.875rem;
+}
+
+.install-app-button small {
+  display: block;
+  color: #a9c4d6;
+  font-size: 0.72rem;
+}
+
+.install-app-button + .sidebar-status {
+  margin-top: 10px;
+}
+
+@media (max-width: 820px) {
+  .install-app-button {
+    display: none;
+  }
+}
