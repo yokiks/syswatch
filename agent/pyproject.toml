@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "syswatch-agent"
+version = "0.23.0"
+description = "Windows monitoring agent for SysWatch"
+requires-python = ">=3.12"
+dependencies = [
+  "psutil>=6,<8",
+]
+
+[project.optional-dependencies]
+build = [
+  "pyinstaller>=6,<7",
+]
+
+[project.scripts]
+syswatch-agent = "syswatch_agent.main:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-dir]
+"" = "src"
+

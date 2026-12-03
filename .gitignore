@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# Local data and secrets
+.env
+*.db
+*.db-shm
+*.db-wal
+data/
+runtime/
+backups/
+server/backups/
+agent/build/
+
+# Node
+node_modules/
+web/dist/
+*.tsbuildinfo
+
+# Editors and OS
+.vscode/
+.idea/
+.playwright-mcp/
+.DS_Store
+Thumbs.db
+
+
+# Generated build artifacts
+server/downloads/

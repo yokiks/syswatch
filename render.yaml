@@ -1,0 +1,31 @@
+services:
+  - type: web
+    name: syswatch-demo
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    autoDeployTrigger: commit
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: SYSWATCH_SETUP_TOKEN
+        generateValue: true
+      - key: SYSWATCH_SECURE_COOKIES
+        value: "true"
+      - key: SYSWATCH_EMAIL_DELIVERY
+        value: smtp
+      - key: SYSWATCH_SMTP_HOST
+        sync: false
+      - key: SYSWATCH_SMTP_PORT
+        value: "587"
+      - key: SYSWATCH_SMTP_USERNAME
+        sync: false
+      - key: SYSWATCH_SMTP_PASSWORD
+        sync: false
+      - key: SYSWATCH_SMTP_FROM
+        sync: false
+      - key: SYSWATCH_SMTP_SECURITY
+        value: starttls
+      - key: SYSWATCH_WEB_DIST_PATH
+        value: /app/web/dist

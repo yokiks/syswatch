@@ -1,0 +1,160 @@
+from __future__ import annotations
+
+import argparse
+import os
+import socket
+import time
+from dataclasses import replace
+from pathlib import Path
+
+from syswatch_agent import __version__
+from syswatch_agent.client import MetricSubmissionError, register_agent, submit_metric_sample
+from syswatch_agent.collector import collect_metric_sample
+from syswatch_agent.config import AgentConfig, load_agent_config, save_agent_config
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Collect and submit SysWatch metrics")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    process_environment = os.getenv("SYSWATCH_COLLECT_PROCESSES")
+    reliability_environment = os.getenv("SYSWATCH_COLLECT_RELIABILITY_EVENTS")
+    parser.add_argument(
+        "--server-url",
+        default=os.getenv("SYSWATCH_SERVER_URL", "http://127.0.0.1:8000"),
+        help="Base URL of the SysWatch API server",
+    )
+    parser.add_argument(
+        "--interval",
+        type=float,
+        default=float(os.getenv("SYSWATCH_AGENT_INTERVAL_SECONDS", "30")),
+        help="Seconds between samples (default: 30)",
+    )
+    parser.add_argument(
+        "--once",
+        action="store_true",
+        help="Collect and submit one sample, then exit",
+    )
+    parser.add_argument(
+        "--config-path",
+        type=Path,
+        default=Path(os.getenv("SYSWATCH_AGENT_CONFIG_PATH", "./data/agent.json")),
+        help="Path used to store this agent's registration credentials",
+    )
+    parser.add_argument(
+        "--device-code",
+        "--enrollment-token",
+        dest="device_code",
+        default=os.getenv("SYSWATCH_DEVICE_CODE") or os.getenv("SYSWATCH_AGENT_ENROLLMENT_TOKEN"),
+        help="One-time device code generated in the owner's SysWatch dashboard",
+    )
+    process_group = parser.add_mutually_exclusive_group()
+    process_group.add_argument(
+        "--collect-processes",
+        dest="collect_processes",
+        action="store_true",
+        help="Opt in to submitting process names, IDs, CPU, and memory usage",
+    )
+    process_group.add_argument(
+        "--no-collect-processes",
+        dest="collect_processes",
+        action="store_false",
+        help="Disable process diagnostics while keeping general monitoring active",
+    )
+    parser.set_defaults(
+        collect_processes=None if process_environment is None else process_environment.strip().lower() in {"1", "true", "yes", "on"}
+    )
+    reliability_group = parser.add_mutually_exclusive_group()
+    reliability_group.add_argument("--collect-reliability-events", dest="collect_reliability_events", action="store_true", help="Opt in to limited Windows reliability event metadata")
+    reliability_group.add_argument("--no-collect-reliability-events", dest="collect_reliability_events", action="store_false", help="Disable Windows reliability event collection")
+    parser.set_defaults(
+        collect_reliability_events=None if reliability_environment is None else reliability_environment.strip().lower() in {"1", "true", "yes", "on"}
+    )
+    return parser.parse_args()
+
+
+def ensure_registration(
+    server_url: str,
+    config_path: Path,
+    device_code: str | None,
+) -> AgentConfig:
+    existing = load_agent_config(config_path)
+    if existing is not None:
+        return existing
+
+    if not device_code:
+        raise MetricSubmissionError(
+            "this agent is not registered; generate a device code in the SysWatch dashboard "
+            "and pass --device-code CODE"
+        )
+
+    hostname = socket.gethostname()
+    registration = register_agent(server_url, hostname, device_code)
+    config = AgentConfig(
+        server_url=server_url,
+        machine_id=registration["machine_id"],
+        agent_key=registration["agent_key"],
+        hostname=registration["hostname"],
+        collect_processes=False,
+        collect_reliability_events=False,
+    )
+    save_agent_config(config_path, config)
+    print(f"Registered {hostname} and saved credentials to {config_path}")
+    return config
+
+
+def collect_and_submit(config: AgentConfig) -> None:
+    sample = collect_metric_sample(collect_processes=config.collect_processes, collect_reliability_events=config.collect_reliability_events)
+    stored = submit_metric_sample(
+        config.server_url,
+        sample.as_payload(),
+        config.machine_id,
+        config.agent_key,
+    )
+    print(
+        "Submitted sample "
+        f"#{stored['id']} for {stored['hostname']}: "
+        f"CPU {stored['cpu_percent']:.1f}% | RAM {stored['ram_percent']:.1f}%"
+    )
+
+
+def main() -> None:
+    args = parse_args()
+    if args.interval <= 0:
+        raise SystemExit("--interval must be greater than zero")
+
+    try:
+        config = ensure_registration(args.server_url, args.config_path, args.device_code)
+    except MetricSubmissionError as error:
+        raise SystemExit(f"Agent registration failed: {error}") from error
+
+    if args.collect_processes is not None and args.collect_processes != config.collect_processes:
+        config = replace(config, collect_processes=args.collect_processes)
+        save_agent_config(args.config_path, config)
+        print("Process diagnostics enabled: names and resource usage only" if args.collect_processes else "Process diagnostics disabled")
+
+    if args.collect_reliability_events is not None and args.collect_reliability_events != config.collect_reliability_events:
+        config = replace(config, collect_reliability_events=args.collect_reliability_events)
+        save_agent_config(args.config_path, config)
+        print("Windows reliability event metadata enabled" if args.collect_reliability_events else "Windows reliability event metadata disabled")
+
+    while True:
+        try:
+            collect_and_submit(config)
+        except MetricSubmissionError as error:
+            print(f"Metric submission failed: {error}")
+            if args.once:
+                raise SystemExit(1) from error
+
+        if args.once:
+            return
+
+        try:
+            time.sleep(args.interval)
+        except KeyboardInterrupt:
+            print("\nSysWatch agent stopped.")
+            return
+
+
+if __name__ == "__main__":
+    main()
+
