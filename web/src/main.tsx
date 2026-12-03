@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
+import "./theme"; // Apply light or dark mode before anything renders.
 import "./installPrompt"; // Listen for the browser's install offer before the app renders.
 import App from "./App";
 import "./styles.css";

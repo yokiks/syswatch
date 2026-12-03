@@ -1,4 +1,5 @@
 import { type CSSProperties, type FormEvent, useEffect, useId, useRef, useState } from "react";
+import { type ThemeChoice, useTheme } from "./theme";
 
 import { useInstallPrompt } from "./installPrompt";
 
@@ -291,9 +292,12 @@ type ServiceState =
 
 type IconName =
   | "overview" | "performance" | "alerts" | "reports" | "services" | "setup" | "refresh"
-  | "start" | "health" | "baseline" | "reliability" | "troubleshoot" | "device" | "privacy" | "account" | "admin" | "install";
+  | "start" | "health" | "baseline" | "reliability" | "troubleshoot" | "device" | "privacy" | "account" | "admin" | "install" | "theme-auto" | "theme-light" | "theme-dark";
 
 const iconPaths: Record<IconName, string> = {
+  "theme-auto": "M3 5h18v11H3zM8 20h8M12 16v4",
+  "theme-light": "M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4",
+  "theme-dark": "M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z",
   start: "M5 21V4M5 4h11l-2 4 2 4H5",
   health: "M3 12h4l3-8 4 16 3-8h4",
   baseline: "M3 3v18h18M7 15l4-4 3 3 6-7",
@@ -412,6 +416,17 @@ function Icon({ name }: { name: IconName }) {
       <path d={iconPaths[name]} />
     </svg>
   );
+}
+
+/** Auto / Light / Dark appearance switch, shown in the dashboard top bar and on the home page. */
+function ThemeSwitch() {
+  const [theme, setTheme] = useTheme();
+  const options: [ThemeChoice, string][] = [["auto", "Match Windows setting"], ["light", "Light mode"], ["dark", "Dark mode"]];
+  return <div className="theme-switch" role="group" aria-label="Appearance">
+    {options.map(([value, label]) => <button type="button" key={value} className={theme === value ? "active" : ""} aria-pressed={theme === value} aria-label={label} title={label} onClick={() => setTheme(value)}>
+      <Icon name={`theme-${value}`} />
+    </button>)}
+  </div>;
 }
 
 function PasswordInput({
@@ -2038,6 +2053,7 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
               <strong>Local environment</strong>
             </div>}
             <div className="topbar-actions">
+              <ThemeSwitch />
               <span className={`role-badge ${user.role}`}>{user.role === "admin" ? "Platform admin" : "User"}</span>
               <button className="refresh-button" type="button" onClick={() => void refreshAll()} disabled={serviceState.kind === "loading"}>
                 <Icon name="refresh" />
@@ -3077,9 +3093,12 @@ function Landing() {
           <a href="#full-monitoring">Full monitoring</a>
           <a href="/privacy">Privacy</a>
         </nav>
-        {landingAuthChecked
-          ? <a className="landing-header-cta" href="/dashboard">{landingUser ? "Back to dashboard" : "Sign in"} <span aria-hidden="true">→</span></a>
-          : <span className="landing-header-cta landing-auth-loading" aria-label="Checking account">Checking account…</span>}
+        <div className="landing-header-actions">
+          <ThemeSwitch />
+          {landingAuthChecked
+            ? <a className="landing-header-cta" href="/dashboard">{landingUser ? "Back to dashboard" : "Sign in"} <span aria-hidden="true">→</span></a>
+            : <span className="landing-header-cta landing-auth-loading" aria-label="Checking account">Checking account…</span>}
+        </div>
       </header>
 
       <main id="top">
