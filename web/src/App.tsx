@@ -1,4 +1,3 @@
-import QRCode from "qrcode";
 import { type CSSProperties, type FormEvent, useEffect, useId, useRef, useState } from "react";
 
 type HealthResponse = {
@@ -409,30 +408,6 @@ function Icon({ name }: { name: IconName }) {
     <svg aria-hidden="true" viewBox="0 0 24 24">
       <path d={iconPaths[name]} />
     </svg>
-  );
-}
-
-/** QR code that opens this dashboard on a phone, where it can be added to the home screen. */
-function PhoneQrCard() {
-  const dashboardUrl = `${window.location.origin}/dashboard`;
-  const localOnly = ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname);
-  const [qrSvg, setQrSvg] = useState("");
-  useEffect(() => {
-    let cancelled = false;
-    void QRCode.toString(dashboardUrl, { type: "svg", margin: 1, color: { dark: "#0b1727", light: "#ffffff" } })
-      .then((svg) => { if (!cancelled) setQrSvg(svg); })
-      .catch(() => undefined);
-    return () => { cancelled = true; };
-  }, [dashboardUrl]);
-  return (
-    <div className="phone-qr-card">
-      {qrSvg && <img src={`data:image/svg+xml;utf8,${encodeURIComponent(qrSvg)}`} alt={`QR code for ${dashboardUrl}`} width={132} height={132} />}
-      <div>
-        <strong>Open SysWatch on your phone</strong>
-        <p>Scan with the phone camera, sign in, then choose <b>Add to Home screen</b> (Android) or <b>Share → Add to Home Screen</b> (iPhone) to use SysWatch like an app.</p>
-        {localOnly && <small>This address only works on this computer. Start SysWatch with <code>start-syswatch.ps1 -Lan</code> and open it by its network address so phones on the same Wi-Fi can reach it.</small>}
-      </div>
-    </div>
   );
 }
 
@@ -2421,7 +2396,6 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
                 <code>{agentServerUrl}/get</code>
                 <button className="table-action-button" type="button" onClick={() => void navigator.clipboard.writeText(`${agentServerUrl}/get`)}>Copy link</button>
               </div>
-              <PhoneQrCard />
               <p className="setup-note">The dashboard checks automatically. Once connected, monitoring starts in the background whenever that User signs in to Windows.</p>
               <details className="manual-agent-setup"><summary>Developer/manual setup</summary><code>.\.venv\Scripts\syswatch-agent.exe --device-code CODE --once</code></details>
             </article>}

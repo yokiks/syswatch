@@ -4955,7 +4955,7 @@ h2 {
   color: #b4233c;
 }
 
-/* Agent setup: short link and phone QR code. */
+/* Agent setup: short link to the installer download. */
 .short-link-box {
   display: flex;
   flex-wrap: wrap;
@@ -4975,36 +4975,4 @@ h2 {
   background: #eef3f8;
   font-size: 0.9rem;
   overflow-wrap: anywhere;
-}
-
-.phone-qr-card {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  margin-top: 16px;
-  padding: 14px;
-  border: 1px solid #dbe3ec;
-  border-radius: 10px;
-}
-
-.phone-qr-card img {
-  flex: none;
-  border-radius: 6px;
-}
-
-.phone-qr-card p {
-  margin: 4px 0;
-  font-size: 0.875rem;
-}
-
-.phone-qr-card small {
-  display: block;
-  color: #5d6875;
-}
-
-@media (max-width: 560px) {
-  .phone-qr-card {
-    flex-direction: column;
-    align-items: flex-start;
-  }
 }

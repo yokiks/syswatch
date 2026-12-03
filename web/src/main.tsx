@@ -17,7 +17,7 @@ createRoot(rootElement).render(
 );
 
 
-// Lets phones and desktops install SysWatch as an app. Only in the built app,
+// Lets SysWatch be installed as a desktop app (Edge/Chrome: Install button in the address bar). Only in the built app,
 // so the Vite dev server never serves stale files.
 if (import.meta.env.PROD && "serviceWorker" in navigator) {
   window.addEventListener("load", () => {
