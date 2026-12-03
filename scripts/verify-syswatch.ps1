@@ -33,6 +33,8 @@ Push-Location $webDirectory
 try {
     npm run build
     if ($LASTEXITCODE -ne 0) { throw "Frontend production build failed." }
+    npm test
+    if ($LASTEXITCODE -ne 0) { throw "Frontend tests failed." }
 } finally {
     Pop-Location
 }

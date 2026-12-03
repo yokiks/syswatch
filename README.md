@@ -1,13 +1,15 @@
 # SysWatch
 
-SysWatch is a local-first system monitoring application. The current LAN MVP includes:
+SysWatch is a local-first system monitoring application for Windows computers. It includes:
 
-- a FastAPI server with a SQLite-backed health check;
-- a Python agent that collects CPU, RAM, disk, network, uptime, OS, and agent details;
-- Admin-authorized machine enrollment with a unique agent key;
-- SQLite storage for machines and metric samples;
-- a React and TypeScript landing page and one-page monitoring dashboard;
-- metric history, multi-metric health alerts, CSV/PDF reports, retention, and verified backups.
+- a **Windows monitor** (Python agent) that reports CPU, memory, drives, network, top programs (opt-in), and Windows reliability events (opt-in) every 30 seconds;
+- a **FastAPI server** with SQLite (or PostgreSQL in the cloud) that stores readings for seven days and opens alerts;
+- a **React dashboard**: Overview with "Needs your attention" and an all-computers grid, Performance history, Alerts, Reliability, Baseline, guided Troubleshoot, browser Health checks, Reports (CSV/PDF with a preview), Agent setup, Privacy & data, Account, and Platform admin;
+- **email**: verification and password reset, an email when an alert opens, and an optional weekly summary, all as designed HTML emails with a plain-text copy;
+- an **installable desktop app** (from Edge or Chrome) and **light / dark / automatic appearance**;
+- device-code enrollment, owner-only access to each computer, rate limits, verified backups, and retention.
+
+**New to SysWatch?** Read the [User Guide](./USER_GUIDE.md) for what each page does and how to use it.
 
 The detailed product and sprint plan is in [SYSTEM_PLAN.md](./SYSTEM_PLAN.md).
 The temporary cloud-demo procedure is in [CLOUD_DEPLOYMENT.md](./CLOUD_DEPLOYMENT.md).
@@ -29,6 +31,30 @@ To stop the local background processes:
 ```
 
 The `npm run dev` workflow below is only for frontend development.
+
+## Project structure
+
+| Folder | What is in it |
+|---|---|
+| `server/app/` | FastAPI server: `main.py` (API), `database.py` (SQLite/PostgreSQL), `alert_emails.py` and `weekly_summary.py` (scheduled emails), `email_templates.py` (HTML email layout) |
+| `agent/` | Windows monitor and its installer |
+| `web/src/App.tsx` | Chooses the home page, legal pages, or the dashboard |
+| `web/src/dashboard/useDashboard.tsx` | All dashboard state: loading, polling, and actions |
+| `web/src/dashboard/Dashboard.tsx` | Sidebar, top bar, and page switching |
+| `web/src/dashboard/pages/` | One file per dashboard page (`OverviewPage.tsx`, `AlertsPage.tsx`, ...) |
+| `web/src/lib/` | API calls, formatting, health scoring and explanations, Quick Health Check |
+| `web/src/components/` | Shared pieces: icons, theme switch, charts |
+| `web/src/styles.css` | All styles; colours are theme variables with light and dark values at the top |
+| `scripts/` | Start, stop, demo, setup, verify, backup, and restore scripts |
+
+### Running the tests
+
+```powershell
+cd server; .\.venv\Scripts\python.exe -m pytest -q      # server tests
+cd ..\web; npm test                                      # web app tests (Vitest)
+```
+
+`.\scripts\verify-syswatch.ps1` runs both, plus the agent checks and the production build. GitHub Actions runs the same checks on every push.
 
 ## Presentation demo mode
 
@@ -787,4 +813,17 @@ Keep `SYSWATCH_PUBLIC_DEPLOYMENT=false` for the current local/LAN system. The re
 - [x] Automated tests mock the SMTP connection and never contact an external provider.
 
 Local development needs no changes: keep `SYSWATCH_EMAIL_DELIVERY=local` and inspect `server/data/email-outbox.log`. For a future public deployment, set `SYSWATCH_EMAIL_DELIVERY=smtp`, add the provider host/port/credentials, authorize `SYSWATCH_SMTP_FROM`, and keep `SYSWATCH_PUBLIC_DEPLOYMENT=false` until the complete Admin readiness checklist passes.
+
+## Sprint 39 dashboard polish, email design, and dark mode check
+
+- [x] Overview shows "Needs your attention" (open alerts, critical first) with a View button that opens the filtered Alerts page.
+- [x] Overview health panel shows CPU, memory, and drive meters; only items that need action get full explanation cards.
+- [x] Reliability shows a stability verdict, counts by type, and a day-by-day timeline.
+- [x] Alerts shows active, acknowledged, resolved this week, and average time to resolve.
+- [x] Reports previews what the CSV/PDF will contain for 24 hours or 7 days.
+- [x] Baseline cards show a range bar (typical, usual high, now).
+- [x] The finished setup checklist stays available with a Hide checklist button.
+- [x] Email alerts and the weekly summary are sent automatically; all emails have a designed HTML version.
+- [x] Light, dark, and automatic appearance; the smallest text is 11 px.
+- [x] `App.tsx` split into one file per page; 13 web app tests run in CI.
 
