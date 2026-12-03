@@ -4814,3 +4814,19 @@ h2 {
     max-width: none;
   }
 }
+
+/* Overview has three summary cards (the health score lives in the panel below them). */
+.summary-grid.three-up {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@media (max-width: 640px) {
+  .summary-grid.three-up {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Service health moved under Platform admin; keep the same gap as other stacked panels. */
+.admin-services-panel {
+  margin-top: 16px;
+}

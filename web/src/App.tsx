@@ -318,10 +318,9 @@ const dashboardPages = {
   "health-history": { title: "Health checks", description: "Your saved browser and connection checks." },
   reports: { title: "Reports", description: "Download performance reports as CSV or PDF." },
   setup: { title: "Agent setup", description: "Connect a Windows computer so it reports automatically." },
-  services: { title: "Services", description: "Whether the SysWatch server and database are running." },
   "privacy-center": { title: "Privacy & data", description: "What SysWatch collects from each computer and how to remove it." },
   account: { title: "Account", description: "Your profile, password, email, and notifications." },
-  "platform-admin": { title: "Platform admin", description: "Users, audit log, backups, retention, and release readiness." },
+  "platform-admin": { title: "Platform admin", description: "Users, audit log, backups, retention, release readiness, and server status." },
 } as const;
 
 type DashboardPage = keyof typeof dashboardPages;
@@ -330,6 +329,7 @@ type DashboardPage = keyof typeof dashboardPages;
 const hashAliases: Record<string, DashboardPage> = {
   "getting-started": "overview",
   machines: "overview",
+  services: "platform-admin",
 };
 
 function pageFromHash(hash: string): DashboardPage {
@@ -1667,7 +1667,6 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
           {navLink("reports", "reports", "Reports")}
           <p className="side-nav-group">Manage</p>
           {navLink("setup", "device", "Agent setup")}
-          {navLink("services", "services", "Services")}
           {navLink("privacy-center", "privacy", "Privacy & data")}
           {navLink("account", "account", "Account")}
           {isAdmin && navLink("platform-admin", "admin", "Platform admin")}
@@ -1749,12 +1748,7 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
           </>}
 
           {showPage("overview") && <>
-          <section className="summary-grid" aria-label="System summary">
-            <article className="summary-card">
-              <span className="summary-label">Computer health</span>
-              <strong>{deviceHealth.score === null ? "--" : `${deviceHealth.score}/100`}</strong>
-              <small>{deviceHealth.label}</small>
-            </article>
+          <section className="summary-grid three-up" aria-label="System summary">
             <article className="summary-card">
               <span className="summary-label">CPU utilization</span>
               <strong>{sample ? `${sample.cpu_percent.toFixed(1)}%` : "--"}</strong>
@@ -1795,7 +1789,7 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
                 <small><strong>What to do:</strong> {insight.recommendation}</small>
               </article>)}
             </div>}
-            <p className="health-score-note">This score explains the latest installed-monitor reading. It is separate from the browser-only Quick Health Check below and is not a hardware diagnostic.</p>
+            <p className="health-score-note">This score explains the latest installed-monitor reading. It is separate from the browser-only Quick Health Check on the <a href="#health-history">Health checks</a> page and is not a hardware diagnostic.</p>
           </section>
           </>}
 
@@ -1914,7 +1908,7 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
           <section className="dashboard-grid" id="performance">
             <article className="panel performance-panel">
               <div className="panel-heading">
-                <div><span className="panel-kicker">Live utilization</span><h2>Performance</h2></div>
+                <div><span className="panel-kicker">Live utilization</span><h2>Current readings</h2></div>
                 <span className="panel-meta">Auto-refreshes every 5 seconds</span>
               </div>
 
@@ -2129,7 +2123,7 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
           <section className="alerts-grid" id="alerts">
             <article className="panel alerts-panel">
               <div className="panel-heading">
-                <div><span className="panel-kicker">Performance conditions</span><h2>Alerts</h2></div>
+                <div><span className="panel-kicker">Performance conditions</span><h2>Alert history</h2></div>
                 <span className={`alert-count ${unresolvedAlerts.length ? "has-alerts" : ""}`}>{unresolvedAlerts.length} unresolved</span>
               </div>
               <div className="alert-filter-bar" aria-label="Alert history filters">
@@ -2226,15 +2220,8 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
           </section>
           </>}
 
-          {showPage("services", "setup") && <>
-          <section className="lower-grid single-page" id="services">
-            {showPage("services") && <article className="panel services-panel">
-              <div className="panel-heading"><div><span className="panel-kicker">Infrastructure</span><h2>Service health</h2></div></div>
-              <div className="service-list">
-                <div><span className={`service-indicator ${serviceState.kind === "connected" ? "online" : ""}`} /><div><strong>FastAPI</strong><small>{serviceState.kind === "connected" ? `${serviceState.health.service} v${serviceState.health.version}` : "Not connected"}</small></div><b>{serviceState.kind === "connected" ? "Online" : "Offline"}</b></div>
-                <div><span className={`service-indicator ${serviceState.kind === "connected" && serviceState.health.database === "connected" ? "online" : ""}`} /><div><strong>SQLite</strong><small>Local telemetry database</small></div><b>{serviceState.kind === "connected" && serviceState.health.database === "connected" ? "Online" : "Offline"}</b></div>
-              </div>
-            </article>}
+          {showPage("setup") && <>
+          <section className="lower-grid single-page">
 
             {showPage("setup") && <article className="panel setup-panel" id="setup">
               <div className="panel-heading"><div><span className="panel-kicker">Install once</span><h2>Connect a Windows computer</h2></div></div>
@@ -2264,7 +2251,7 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
           {showPage("platform-admin") && <>
           {isAdmin && <section className="panel users-panel platform-admin-panel" id="platform-admin" aria-labelledby="platform-admin-title">
             <div className="panel-heading">
-              <div><span className="panel-kicker">Platform operations</span><h2 id="platform-admin-title">Platform Admin</h2></div>
+              <div><span className="panel-kicker">Platform operations</span><h2 id="platform-admin-title">Platform overview</h2></div>
               <button className="table-action-button" type="button" onClick={() => void checkAdminPortal()}>Refresh portal</button>
             </div>
             <div className="platform-stat-grid">
@@ -2339,6 +2326,16 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
           </section>}
           </>}
 
+          {showPage("platform-admin") && isAdmin && <>
+          <article className="panel services-panel admin-services-panel" id="services">
+            <div className="panel-heading"><div><span className="panel-kicker">Infrastructure</span><h2>Service health</h2></div></div>
+            <div className="service-list">
+              <div><span className={`service-indicator ${serviceState.kind === "connected" ? "online" : ""}`} /><div><strong>FastAPI</strong><small>{serviceState.kind === "connected" ? `${serviceState.health.service} v${serviceState.health.version}` : "Not connected"}</small></div><b>{serviceState.kind === "connected" ? "Online" : "Offline"}</b></div>
+              <div><span className={`service-indicator ${serviceState.kind === "connected" && serviceState.health.database === "connected" ? "online" : ""}`} /><div><strong>SQLite</strong><small>Local telemetry database</small></div><b>{serviceState.kind === "connected" && serviceState.health.database === "connected" ? "Online" : "Offline"}</b></div>
+            </div>
+          </article>
+          </>}
+
           {showPage("privacy-center") && <>
           <section className="panel privacy-center-panel" id="privacy-center" aria-labelledby="privacy-center-title">
             <div className="panel-heading"><div><span className="panel-kicker">Transparent by design</span><h2 id="privacy-center-title">Privacy & data controls</h2></div><span className="retention-badge">7-day telemetry retention</span></div>
@@ -2359,7 +2356,7 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
 
           {showPage("account") && <>
           <section className="panel account-panel" id="account" aria-labelledby="account-title">
-            <div className="panel-heading"><div><span className="panel-kicker">Personal settings</span><h2 id="account-title">Account</h2></div><span className={`role-badge ${user.role}`}>{user.role === "admin" ? "Platform admin" : "User"}</span></div>
+            <div className="panel-heading"><div><span className="panel-kicker">Personal settings</span><h2 id="account-title">Profile and security</h2></div><span className={`role-badge ${user.role}`}>{user.role === "admin" ? "Platform admin" : "User"}</span></div>
             <div className="account-layout">
               <form onSubmit={(event) => void saveProfile(event)}>
                 <h3>Profile</h3>
