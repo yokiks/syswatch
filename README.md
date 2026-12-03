@@ -30,6 +30,22 @@ To stop the local background processes:
 
 The `npm run dev` workflow below is only for frontend development.
 
+## Presentation demo mode
+
+To show SysWatch with realistic data and no real agent installed:
+
+```powershell
+.\scripts\start-demo.ps1
+```
+
+This builds a separate demo database (`server/data/demo.db`); your real `syswatch.db` is never touched. The script prints the demo sign-in details. The demo contains:
+
+- **Lab PC 01:** healthy, reporting live every 30 seconds, with a resolved CPU spike from yesterday (caused by a Defender scan) on its chart.
+- **Lab PC 02:** reporting live, with an active "drive space low" warning, a resolved memory alert, and application-crash events.
+- **Library PC 03:** stopped reporting 3 hours ago, so a "Monitor offline" alert is shown.
+
+Use `-Port 8001` if port 8000 is busy, or `-KeepData` to reuse the existing demo database. Stop it with `.\scripts\stop-syswatch.ps1`.
+
 ## Clean first-time setup
 
 After installing Python 3.12+ and Node.js 22+, a new team member can prepare the entire project from the repository root:
