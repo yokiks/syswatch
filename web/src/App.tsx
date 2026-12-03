@@ -285,9 +285,20 @@ type ServiceState =
   | { kind: "connected"; health: HealthResponse }
   | { kind: "error"; message: string };
 
-type IconName = "overview" | "performance" | "alerts" | "reports" | "services" | "setup" | "refresh";
+type IconName =
+  | "overview" | "performance" | "alerts" | "reports" | "services" | "setup" | "refresh"
+  | "start" | "health" | "baseline" | "reliability" | "troubleshoot" | "device" | "privacy" | "account" | "admin";
 
 const iconPaths: Record<IconName, string> = {
+  start: "M5 21V4M5 4h11l-2 4 2 4H5",
+  health: "M3 12h4l3-8 4 16 3-8h4",
+  baseline: "M3 3v18h18M7 15l4-4 3 3 6-7",
+  reliability: "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM9.5 9.5l5 5M14.5 9.5l-5 5",
+  troubleshoot: "M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z",
+  device: "M3 4h18v12H3zM8 20h8M12 16v4",
+  privacy: "M6 11h12v10H6zM8.5 11V7.5a3.5 3.5 0 0 1 7 0V11",
+  account: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0",
+  admin: "M4 21V9l8-5 8 5v12M9 21v-6h6v6",
   overview: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",
   performance: "M4 18V9m5 9V5m5 13v-7m5 7V3",
   alerts: "M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4",
@@ -313,6 +324,7 @@ function getAlertMetricDetails(metric: string) {
 }
 
 function formatAlertValue(metric: string, value: number) {
+  if (metric === "agent_offline_seconds") return formatDuration(value);
   const details = getAlertMetricDetails(metric);
   return `${value.toFixed(1)}${details.unit === "%" ? "%" : ` ${details.unit}`}`;
 }
@@ -918,6 +930,42 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
       void checkAlerts();
     }, 5_000);
     return () => window.clearInterval(refreshTimer);
+  }, []);
+
+  // Highlight the sidebar link for the section currently at the top of the screen.
+  const [activeSection, setActiveSection] = useState("overview");
+  useEffect(() => {
+    const sectionIds = ["overview", "performance", "alerts", "reliability", "baseline", "troubleshoot", "health-history", "reports", "setup", "services", "privacy-center", "account", "platform-admin"];
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      let current = "overview";
+      let currentTop = -Infinity;
+      for (const id of sectionIds) {
+        const element = document.getElementById(id);
+        if (!element) continue;
+        const top = element.getBoundingClientRect().top;
+        if (top <= 140 && top > currentTop) {
+          current = id;
+          currentTop = top;
+        }
+      }
+      if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4) {
+        const visible = sectionIds.filter((id) => document.getElementById(id));
+        const lastHash = window.location.hash.slice(1);
+        if (visible.includes(lastHash)) current = lastHash;
+      }
+      setActiveSection(current);
+    };
+    const onScroll = () => { if (!frame) frame = window.requestAnimationFrame(update); };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("hashchange", onScroll);
+    update();
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("hashchange", onScroll);
+      if (frame) window.cancelAnimationFrame(frame);
+    };
   }, []);
 
   useEffect(() => {
@@ -1553,6 +1601,16 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
     setDeleteSubmitting(false);
   }
 
+  const navLink = (section: string, icon: IconName, label: string) => (
+    <a
+      href={`#${section}`}
+      className={activeSection === section ? "active" : undefined}
+      aria-current={activeSection === section ? "location" : undefined}
+    >
+      <Icon name={icon} /><span>{label}</span>
+    </a>
+  );
+
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -1566,20 +1624,23 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
         </a>
 
         <nav className="side-nav" aria-label="Dashboard sections">
-          <a className="active" href="#overview"><Icon name="overview" /><span>Overview</span></a>
-          {initialDataLoaded && !onboardingComplete && <button type="button" onClick={showOnboarding}><Icon name="setup" /><span>Getting started</span><small>{onboardingCompletedCount}/{onboardingSteps.length}</small></button>}
-          <a href="#health-history"><Icon name="performance" /><span>Health checks</span></a>
-          <a href="#performance"><Icon name="performance" /><span>Performance</span></a>
-          <a href="#baseline"><Icon name="performance" /><span>Baseline</span></a>
-          <a href="#reliability"><Icon name="alerts" /><span>Reliability</span></a>
-          <a href="#troubleshoot"><Icon name="setup" /><span>Troubleshoot</span></a>
-          <a href="#alerts"><Icon name="alerts" /><span>Alerts</span></a>
-          <a href="#reports"><Icon name="reports" /><span>Reports</span></a>
-          <a href="#services"><Icon name="services" /><span>Services</span></a>
-          <a href="#setup"><Icon name="setup" /><span>Agent setup</span></a>
-          <a href="#privacy-center"><Icon name="overview" /><span>Privacy & data</span></a>
-          <a href="#account"><Icon name="setup" /><span>Account</span></a>
-          {isAdmin && <a href="#platform-admin"><Icon name="overview" /><span>Platform admin</span></a>}
+          {navLink("overview", "overview", "Overview")}
+          {initialDataLoaded && !onboardingComplete && <button type="button" onClick={showOnboarding}><Icon name="start" /><span>Getting started</span><small>{onboardingCompletedCount}/{onboardingSteps.length}</small></button>}
+          <p className="side-nav-group">Monitor</p>
+          {navLink("performance", "performance", "Performance")}
+          {navLink("alerts", "alerts", "Alerts")}
+          {navLink("reliability", "reliability", "Reliability")}
+          {navLink("baseline", "baseline", "Baseline")}
+          <p className="side-nav-group">Diagnose</p>
+          {navLink("troubleshoot", "troubleshoot", "Troubleshoot")}
+          {navLink("health-history", "health", "Health checks")}
+          {navLink("reports", "reports", "Reports")}
+          <p className="side-nav-group">Manage</p>
+          {navLink("setup", "device", "Agent setup")}
+          {navLink("services", "services", "Services")}
+          {navLink("privacy-center", "privacy", "Privacy & data")}
+          {navLink("account", "account", "Account")}
+          {isAdmin && navLink("platform-admin", "admin", "Platform admin")}
         </nav>
 
         <div className="sidebar-status">
