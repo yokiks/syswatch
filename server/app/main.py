@@ -90,6 +90,7 @@ from app.rate_limit import InMemoryRateLimiter, RateLimitExceeded
 from app.pdf_report import build_performance_pdf
 from app.maintenance import create_verified_sqlite_backup
 from app.email_delivery import EmailDeliveryError, deliver_email, smtp_is_configured
+from app.email_templates import EmailContent, render_email
 from app.schemas import (
     AgentRegistrationCreate,
     AgentRegistrationResponse,
@@ -647,12 +648,31 @@ def send_account_link(
     link = f"{settings.public_url}/dashboard?{parameter}={token}"
     subject = "Verify your SysWatch email" if purpose == "verify_email" else "Reset your SysWatch password"
     action = "verify your email" if purpose == "verify_email" else "reset your password"
+    expires_text = "24 hours" if purpose == "verify_email" else "1 hour"
+    html = render_email(EmailContent(
+        preheader=f"Open the link to {action}. It expires in {expires_text}.",
+        heading="Verify your email address" if purpose == "verify_email" else "Reset your password",
+        intro=[
+            f"Hi {user.get('display_name') or user.get('username')},",
+            "Confirm this address so SysWatch can email you alerts and weekly summaries."
+            if purpose == "verify_email"
+            else "We received a request to reset your SysWatch password. Choose a new one with the button below.",
+        ],
+        button_label="Verify email" if purpose == "verify_email" else "Choose a new password",
+        button_url=link,
+        notes=[
+            f"This single-use link expires in {expires_text}.",
+            "If you did not request this, you can ignore this email. Nothing will change.",
+        ],
+        footer="You received this because this address was entered in SysWatch.",
+    ))
     try:
         deliver_email(
             settings,
             recipient=email,
             subject=subject,
-            message=f"Open this single-use link to {action}: {link}\n\nThis link expires in {'24 hours' if purpose == 'verify_email' else '1 hour'}. If you did not request it, you can ignore this message.",
+            message=f"Open this single-use link to {action}: {link}\n\nThis link expires in {expires_text}. If you did not request it, you can ignore this message.",
+            html=html,
         )
         return True
     except EmailDeliveryError:

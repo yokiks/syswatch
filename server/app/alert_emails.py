@@ -15,6 +15,7 @@ from typing import Any
 from app.config import Settings
 from app.database import claim_alert_emails
 from app.email_delivery import EmailDeliveryError, deliver_email
+from app.email_templates import EmailContent, render_email
 from app.weekly_summary import send_due_weekly_summaries
 
 logger = logging.getLogger("syswatch.alert_emails")
@@ -46,8 +47,8 @@ def _format_value(metric: str, value: float) -> str:
     return f"{value:.1f}%"
 
 
-def compose_alert_email(alert: dict[str, Any], public_url: str) -> tuple[str, str]:
-    """Return (subject, plain-text body) for one alert row from claim_alert_emails."""
+def compose_alert_email(alert: dict[str, Any], public_url: str) -> tuple[str, str, str]:
+    """Return (subject, plain-text body, HTML body) for one alert row from claim_alert_emails."""
     computer = alert["machine_display_name"] or alert["hostname"]
     severity = "Critical" if alert["severity"] == "critical" else "Warning"
     metric = alert["metric"]
@@ -81,7 +82,26 @@ def compose_alert_email(alert: dict[str, Any], public_url: str) -> tuple[str, st
             "Each alert is emailed once; you will not get repeats while it stays open.",
         ]
     )
-    return subject, body
+    advice = _ADVICE.get(metric, "Open SysWatch to review the computer.")
+    if metric == "agent_offline_seconds":
+        reading_fact = ("Offline for", _format_value(metric, float(alert["peak_value"])))
+    else:
+        reading_fact = ("Reading", f"{_format_value(metric, float(alert['peak_value']))} (limit {_format_value(metric, float(alert['threshold']))})")
+    html = render_email(EmailContent(
+        preheader=f"{alert['rule_name']} on {computer}. {advice}",
+        tone="critical" if alert["severity"] == "critical" else "warning",
+        badge=f"{severity} alert",
+        heading=f"{alert['rule_name']} on {computer}",
+        intro=[f"Hi {alert['user_display_name']}, SysWatch opened a {severity.lower()} alert for {computer}."],
+        facts=[("Computer", computer), ("Alert", alert["rule_name"]), reading_fact, ("Started", opened_text)],
+        callout_title="What to do",
+        callout=advice,
+        button_label="View the alert",
+        button_url=f"{public_url}/dashboard#alerts",
+        footer="You get this email because email alerts are on in SysWatch (Account page). "
+               "Each alert is emailed once; you will not get repeats while it stays open.",
+    ))
+    return subject, body, html
 
 
 def send_pending_alert_emails(settings: Settings) -> int:
@@ -89,9 +109,9 @@ def send_pending_alert_emails(settings: Settings) -> int:
     opened_since = (datetime.now(timezone.utc) - RECENT_ALERT_WINDOW).isoformat()
     sent = 0
     for alert in claim_alert_emails(settings.database_path, opened_since):
-        subject, body = compose_alert_email(alert, settings.public_url)
+        subject, body, html = compose_alert_email(alert, settings.public_url)
         try:
-            deliver_email(settings, recipient=alert["email"], subject=subject, message=body)
+            deliver_email(settings, recipient=alert["email"], subject=subject, message=body, html=html)
             sent += 1
         except EmailDeliveryError:
             logger.exception("Could not email alert %s", alert["alert_id"])

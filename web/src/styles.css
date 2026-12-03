@@ -6706,3 +6706,6 @@ a.table-action-button { text-decoration: none; }
 .theme-switch button:focus-visible { outline: 2px solid var(--fg-2b7fa8); outline-offset: 1px; }
 .theme-switch svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .landing-header-actions { display: flex; align-items: center; justify-self: end; gap: 10px; }
+
+/* Finished setup checklist stays available, marked complete. */
+.onboarding-panel.complete { border-left: 4px solid var(--bg-3fa57c); }

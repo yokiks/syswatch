@@ -20,6 +20,7 @@ def write_development_email(
     recipient: str,
     subject: str,
     message: str,
+    html: str | None = None,
 ) -> None:
     """Append one local-only email record without exposing it through the API."""
     outbox_path.parent.mkdir(parents=True, exist_ok=True)
@@ -29,6 +30,8 @@ def write_development_email(
         "subject": subject,
         "message": message,
     }
+    if html:
+        record["html"] = html
     with outbox_path.open("a", encoding="utf-8") as stream:
         stream.write(json.dumps(record, ensure_ascii=True) + "\n")
 
@@ -51,6 +54,7 @@ def send_smtp_email(
     recipient: str,
     subject: str,
     message: str,
+    html: str | None = None,
 ) -> None:
     if not smtp_is_configured(settings):
         raise EmailDeliveryError("SMTP delivery is selected but its configuration is incomplete")
@@ -60,6 +64,8 @@ def send_smtp_email(
     email["To"] = recipient
     email["Subject"] = subject
     email.set_content(message)
+    if html:
+        email.add_alternative(html, subtype="html")  # Gmail shows this; other apps fall back to the text
     context = ssl.create_default_context()
 
     try:
@@ -89,6 +95,7 @@ def deliver_email(
     recipient: str,
     subject: str,
     message: str,
+    html: str | None = None,
 ) -> None:
     if settings.email_delivery == "local":
         write_development_email(
@@ -96,6 +103,7 @@ def deliver_email(
             recipient=recipient,
             subject=subject,
             message=message,
+            html=html,
         )
         return
     if settings.email_delivery == "smtp":
@@ -104,6 +112,7 @@ def deliver_email(
             recipient=recipient,
             subject=subject,
             message=message,
+            html=html,
         )
         return
     raise EmailDeliveryError("SYSWATCH_EMAIL_DELIVERY must be either local or smtp")

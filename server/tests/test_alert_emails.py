@@ -136,3 +136,28 @@ def test_weekly_summary_only_when_turned_on(tmp_path):
     settings, _ = _setup(tmp_path)
     assert send_due_weekly_summaries(settings) == 0
     assert _sent(settings) == []
+
+
+def test_emails_include_a_designed_html_version(tmp_path):
+    from app.weekly_summary import send_due_weekly_summaries
+
+    settings, machine_id = _setup(tmp_path)
+    _open_cpu_alert(settings, machine_id)
+    _enable_weekly(settings)
+    send_pending_alert_emails(settings)
+    send_due_weekly_summaries(settings)
+
+    alert_email, summary_email = _sent(settings)
+    assert alert_email["html"].startswith("<!DOCTYPE html>")
+    assert "Critical alert" in alert_email["html"]
+    assert 'href="http://syswatch.test/dashboard#alerts"' in alert_email["html"]
+    assert "Each computer this week" in summary_email["html"]
+    assert "LAB-PC-02 needs attention: 1 open alert, CPU averaged 96%." in summary_email["html"]
+
+
+def test_html_email_escapes_computer_names():
+    from app.email_templates import EmailContent, render_email
+
+    html = render_email(EmailContent(preheader="x", heading='<script>alert("pc")</script>', intro=[]))
+    assert "<script>" not in html
+    assert "&lt;script&gt;" in html

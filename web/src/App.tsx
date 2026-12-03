@@ -2007,7 +2007,7 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
 
         <nav className="side-nav" aria-label="Dashboard sections">
           {navLink("overview", "overview", "Overview")}
-          {initialDataLoaded && !onboardingComplete && <button type="button" onClick={showOnboarding}><Icon name="start" /><span>Getting started</span><small>{onboardingCompletedCount}/{onboardingSteps.length}</small></button>}
+          {initialDataLoaded && <button type="button" onClick={showOnboarding}><Icon name="start" /><span>Getting started</span><small>{onboardingComplete ? "✓" : `${onboardingCompletedCount}/${onboardingSteps.length}`}</small></button>}
           <p className="side-nav-group">Monitor</p>
           {navLink("performance", "performance", "Performance")}
           {navLink("alerts", "alerts", "Alerts")}
@@ -2141,11 +2141,11 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
           </section>}
 
           {showPage("overview") && <>
-          {initialDataLoaded && !onboardingComplete && <section className={`panel onboarding-panel ${onboardingExpanded ? "expanded" : "collapsed"}`} id="getting-started" aria-labelledby="onboarding-title">
+          {initialDataLoaded && <section className={`panel onboarding-panel ${onboardingExpanded ? "expanded" : "collapsed"}${onboardingComplete ? " complete" : ""}`} id="getting-started" aria-labelledby="onboarding-title">
             {onboardingExpanded ? <>
               <div className="onboarding-heading">
-                <div><span className="panel-kicker">First-time setup</span><h2 id="onboarding-title">Get useful results in a few steps</h2><p>SysWatch fills this checklist automatically as your account receives real data.</p></div>
-                <button type="button" onClick={collapseOnboarding}>Hide for now</button>
+                <div><span className="panel-kicker">{onboardingComplete ? "Setup complete" : "First-time setup"}</span><h2 id="onboarding-title">{onboardingComplete ? "You're all set" : "Get useful results in a few steps"}</h2><p>{onboardingComplete ? "Every setup step is done. SysWatch is monitoring your computers and will email you when one needs attention." : "SysWatch fills this checklist automatically as your account receives real data."}</p></div>
+                <button type="button" onClick={collapseOnboarding}>{onboardingComplete ? "Hide checklist" : "Hide for now"}</button>
               </div>
               <div className="onboarding-progress" aria-label={`${onboardingCompletedCount} of ${onboardingSteps.length} setup steps complete`}><span style={{ width: `${onboardingCompletedCount / onboardingSteps.length * 100}%` }} /></div>
               <div className="onboarding-steps">
@@ -2156,7 +2156,7 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
                 </a>)}
               </div>
               <p className="onboarding-note">Quick Health Check needs no installation. Full Windows monitoring needs the installer only once; afterward it starts and reports automatically when the User signs in to Windows.</p>
-            </> : <button className="onboarding-resume" type="button" onClick={showOnboarding}><span><strong>Continue setting up SysWatch</strong><small>{onboardingCompletedCount} of {onboardingSteps.length} steps complete</small></span><b>Show checklist</b></button>}
+            </> : <button className="onboarding-resume" type="button" onClick={showOnboarding}><span><strong>{onboardingComplete ? "Setup complete" : "Continue setting up SysWatch"}</strong><small>{onboardingCompletedCount} of {onboardingSteps.length} steps complete</small></span><b>Show checklist</b></button>}
           </section>}
           </>}
 
