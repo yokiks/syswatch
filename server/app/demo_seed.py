@@ -329,8 +329,11 @@ def seed(database_path: Path, *, reset: bool, seed_value: int = 2026) -> dict[st
 
             machines.append({"id": machine_id, "identifier": identifier, "profile": profile, "last": previous})
 
+        # Two weeks of browser checks: a slow patch mid-week, then recovery.
         for days_ago, score, latency, responsiveness, compute in (
-            (5, 82, 41.0, 88, 79), (2, 88, 33.5, 91, 85), (0, 91, 28.2, 94, 87)
+            (13, 79, 46.0, 84, 76), (11, 83, 39.5, 88, 80), (9, 81, 44.2, 86, 79),
+            (7, 64, 118.0, 72, 70), (6, 71, 82.4, 80, 74), (5, 82, 41.0, 88, 79),
+            (3, 86, 35.1, 90, 83), (2, 88, 33.5, 91, 85), (0, 91, 28.2, 94, 87),
         ):
             connection.execute(
                 """

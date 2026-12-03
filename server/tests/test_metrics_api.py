@@ -1296,8 +1296,19 @@ def test_health_check_history_is_private_to_each_user(tmp_path: Path) -> None:
             assert response.status_code == 201
 
         retained = client.get("/api/v1/health-checks").json()
-        assert [run["score"] for run in retained] == [87, 86, 85]
-        assert len(retained) == 3
+        assert [run["score"] for run in retained] == [87, 86, 85, 84]
+
+        # Saving through the API is rate-limited, so add the rest straight to the database.
+        from app.database import HEALTH_CHECK_HISTORY_LIMIT, create_health_check_run
+        user_id = client.get("/api/v1/auth/status").json()["user"]["id"]
+        for _ in range(HEALTH_CHECK_HISTORY_LIMIT):
+            create_health_check_run(main_module.settings.database_path, user_id, {
+                "score": 70, "latency_ms": 20, "responsiveness_score": 90, "compute_score": 80,
+                "browser": "Test Browser", "logical_processors": 8, "device_memory_gb": 16,
+            })
+        retained = client.get("/api/v1/health-checks").json()
+        assert len(retained) == HEALTH_CHECK_HISTORY_LIMIT
+        assert 87 not in [run["score"] for run in retained]  # oldest results are removed
 
         client.post("/api/v1/auth/logout")
         assert client.post(

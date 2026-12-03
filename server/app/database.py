@@ -891,6 +891,10 @@ def delete_user_account(
         return cursor.rowcount == 1
 
 
+# Each account keeps its latest 30 browser health checks, enough to show a trend.
+HEALTH_CHECK_HISTORY_LIMIT = 30
+
+
 def create_health_check_run(
     database_path: DatabaseTarget,
     user_id: int,
@@ -928,10 +932,10 @@ def create_health_check_run(
                   FROM health_check_runs
                   WHERE user_id = ?
                   ORDER BY id DESC
-                  LIMIT 3
+                  LIMIT ?
               )
             """,
-            (user_id, user_id),
+            (user_id, user_id, HEALTH_CHECK_HISTORY_LIMIT),
         )
         connection.commit()
         saved = connection.execute(
@@ -948,7 +952,7 @@ def create_health_check_run(
 def list_health_check_runs(
     database_path: DatabaseTarget,
     user_id: int,
-    limit: int = 3,
+    limit: int = HEALTH_CHECK_HISTORY_LIMIT,
 ) -> list[dict[str, Any]]:
     with closing(_connect(database_path)) as connection:
         rows = connection.execute(

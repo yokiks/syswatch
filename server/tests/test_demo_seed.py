@@ -26,7 +26,7 @@ def test_demo_seed_builds_a_complete_presentation_dataset(tmp_path):
     statuses = sorted(row["status"] for row in connection.execute("SELECT status FROM alerts"))
     assert statuses == ["active", "resolved", "resolved"]
     assert connection.execute("SELECT COUNT(*) FROM reliability_events").fetchone()[0] == 4
-    assert connection.execute("SELECT COUNT(*) FROM health_check_runs").fetchone()[0] == 3
+    assert connection.execute("SELECT COUNT(*) FROM health_check_runs").fetchone()[0] == 9
 
 
 def test_demo_seed_refuses_to_overwrite_without_reset(tmp_path):

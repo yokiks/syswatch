@@ -766,6 +766,141 @@ function HistoryChart({ samples, alerts = [], reliabilityEvents = [] }: { sample
   );
 }
 
+// ----- Health checks page -----
+
+function healthRating(score: number): { label: string; tone: "good" | "fair" | "poor" } {
+  if (score >= 85) return { label: "Excellent", tone: "good" };
+  if (score >= 70) return { label: "Good", tone: "good" };
+  if (score >= 50) return { label: "Fair", tone: "fair" };
+  return { label: "Needs attention", tone: "poor" };
+}
+
+function connectionRating(latencyMs: number): { label: string; tone: "good" | "fair" | "poor" } {
+  if (latencyMs <= 50) return { label: "Fast", tone: "good" };
+  if (latencyMs <= 120) return { label: "OK", tone: "fair" };
+  return { label: "Slow", tone: "poor" };
+}
+
+function healthCheckAdvice(check: SavedHealthCheck): string {
+  if (check.latency_ms > 120) return "The connection to SysWatch was slow. Pause large downloads or check the network, then test again.";
+  if (check.responsiveness_score < 65) return "The page was slow to respond. Close tabs or apps you are not using, then test again.";
+  if (check.compute_score < 65) return "Calculations ran slower than expected. Close heavy tabs and background apps, then compare another check.";
+  return "This browser session responded well. For real CPU, memory and disk readings, connect the computer with SysWatch Monitor.";
+}
+
+function HealthTrendChart({ checks }: { checks: SavedHealthCheck[] }) {
+  const ordered = [...checks].reverse(); // oldest first
+  const width = 520;
+  const height = 180;
+  const left = 40;
+  const right = 16;
+  const top = 14;
+  const bottom = 30;
+  const plotWidth = width - left - right;
+  const plotHeight = height - top - bottom;
+  const x = (index: number) => left + (ordered.length === 1 ? plotWidth / 2 : (index / (ordered.length - 1)) * plotWidth);
+  const y = (score: number) => top + (1 - score / 100) * plotHeight;
+  const points = ordered.map((check, index) => `${x(index).toFixed(1)},${y(check.score).toFixed(1)}`).join(" ");
+  const shortDate = (value: string) => new Date(value).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return (
+    <svg className="health-trend-chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`Health check scores over time, from ${ordered[0].score} to ${ordered[ordered.length - 1].score}`}>
+      <rect x={left} y={y(100)} width={plotWidth} height={y(70) - y(100)} className="trend-band good" />
+      <rect x={left} y={y(70)} width={plotWidth} height={y(50) - y(70)} className="trend-band fair" />
+      <rect x={left} y={y(50)} width={plotWidth} height={y(0) - y(50)} className="trend-band poor" />
+      {[0, 50, 70, 100].map((value) => <g key={value}>
+        <line x1={left} x2={width - right} y1={y(value)} y2={y(value)} className="chart-grid-line" />
+        <text x={left - 8} y={y(value) + 4} textAnchor="end" className="chart-axis-label">{value}</text>
+      </g>)}
+      <polyline points={points} className="trend-line" />
+      {ordered.map((check, index) => <circle key={check.id} cx={x(index)} cy={y(check.score)} r={index === ordered.length - 1 ? 6 : 4} className={`trend-dot ${healthRating(check.score).tone}${index === ordered.length - 1 ? " latest" : ""}`}>
+        <title>{`${check.score}/100 · ${new Date(check.created_at).toLocaleString()}`}</title>
+      </circle>)}
+      <text x={left} y={height - 8} className="chart-axis-label">{shortDate(ordered[0].created_at)}</text>
+      {ordered.length > 1 && <text x={width - right} y={height - 8} textAnchor="end" className="chart-axis-label">{shortDate(ordered[ordered.length - 1].created_at)}</text>}
+    </svg>
+  );
+}
+
+function HealthCheckHistory({ checks, hideLatest }: { checks: SavedHealthCheck[]; hideLatest: boolean }) {
+  const [showAll, setShowAll] = useState(false);
+  const latest = checks[0];
+  const previous = checks[1];
+  const change = previous ? latest.score - previous.score : null;
+  const rating = healthRating(latest.score);
+  const scores = checks.map((check) => check.score);
+  const average = Math.round(scores.reduce((total, score) => total + score, 0) / scores.length);
+  const best = checks.reduce((top, check) => (check.score > top.score ? check : top), latest);
+  // Trend: the last 3 checks compared with the 3 before them.
+  const recent = scores.slice(0, 3);
+  const earlier = scores.slice(3, 6);
+  const trendDelta = earlier.length
+    ? Math.round(recent.reduce((a, b) => a + b, 0) / recent.length - earlier.reduce((a, b) => a + b, 0) / earlier.length)
+    : null;
+  const trendLabel = trendDelta === null ? "Not enough checks yet" : trendDelta >= 3 ? `Improving (+${trendDelta})` : trendDelta <= -3 ? `Declining (${trendDelta})` : "Steady";
+  const parts = [
+    { name: "Connection", value: `${latest.latency_ms.toFixed(0)} ms`, meter: Math.max(0, Math.min(100, 105 - latest.latency_ms * 0.7)), rating: connectionRating(latest.latency_ms), help: "How quickly this SysWatch server answered. Counts for 40% of the score." },
+    { name: "Responsiveness", value: `${latest.responsiveness_score}/100`, meter: latest.responsiveness_score, rating: healthRating(latest.responsiveness_score), help: "How smoothly the page kept drawing while busy. Counts for 30%." },
+    { name: "Compute", value: `${latest.compute_score}/100`, meter: latest.compute_score, rating: healthRating(latest.compute_score), help: "How fast a short calculation ran in this browser. Counts for 30%." },
+  ];
+  const rows = showAll ? checks : checks.slice(0, 8);
+
+  return (
+    <div className="health-history-v2">
+      {!hideLatest && <div className="health-latest">
+        <div className={`health-score-card ${rating.tone}`}>
+          <span>Latest score</span>
+          <strong>{latest.score}<small>/100</small></strong>
+          <b>{rating.label}</b>
+          <p>{change === null ? "First saved check" : change === 0 ? "Same as the previous check" : `${change > 0 ? "+" : ""}${change} points since the previous check`}</p>
+          <small>{new Date(latest.created_at).toLocaleString()} · {latest.browser}</small>
+        </div>
+        <div className="health-breakdown">
+          <h3>What made up this score</h3>
+          {parts.map((part) => <div className="health-part" key={part.name}>
+            <div className="health-part-top"><strong>{part.name}</strong><span className={`health-tag ${part.rating.tone}`}>{part.rating.label}</span><b>{part.value}</b></div>
+            <span className="health-part-meter"><i className={part.rating.tone} style={{ width: `${part.meter}%` }} /></span>
+            <small>{part.help}</small>
+          </div>)}
+          <p className="health-advice"><strong>What to do:</strong> {healthCheckAdvice(latest)}</p>
+        </div>
+      </div>}
+
+      <div className="health-stats">
+        <div><span>Average</span><strong>{average}</strong><small>across {checks.length} check{checks.length === 1 ? "" : "s"}</small></div>
+        <div><span>Best</span><strong>{best.score}</strong><small>{new Date(best.created_at).toLocaleDateString()}</small></div>
+        <div><span>Trend</span><strong className={`trend-text ${trendDelta === null ? "" : trendDelta >= 3 ? "good" : trendDelta <= -3 ? "poor" : ""}`}>{trendLabel}</strong><small>last 3 checks vs the 3 before</small></div>
+      </div>
+
+      {checks.length >= 2 && <div className="health-trend">
+        <h3>Score over time</h3>
+        <HealthTrendChart checks={checks} />
+        <p className="health-trend-legend"><span className="good" />70+ good or excellent <span className="fair" />50–69 fair <span className="poor" />below 50 needs attention</p>
+      </div>}
+
+      <div className="health-table-wrap">
+        <table className="health-table">
+          <thead><tr><th>Date</th><th>Score</th><th>Connection</th><th>Responsiveness</th><th>Compute</th><th>Browser</th></tr></thead>
+          <tbody>
+            {rows.map((check) => {
+              const rowRating = healthRating(check.score);
+              return <tr key={check.id}>
+                <td>{new Date(check.created_at).toLocaleString()}</td>
+                <td><span className={`health-tag ${rowRating.tone}`}>{check.score} · {rowRating.label}</span></td>
+                <td>{check.latency_ms.toFixed(0)} ms</td>
+                <td>{check.responsiveness_score}/100</td>
+                <td>{check.compute_score}/100</td>
+                <td>{check.browser}</td>
+              </tr>;
+            })}
+          </tbody>
+        </table>
+        {checks.length > 8 && <button className="table-action-button" type="button" onClick={() => setShowAll((value) => !value)}>{showAll ? "Show fewer" : `Show all ${checks.length} checks`}</button>}
+      </div>
+      <p className="health-note">These are browser estimates, not Windows readings. SysWatch keeps your latest 30 checks.</p>
+    </div>
+  );
+}
+
 function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogout: () => Promise<void>; onUserUpdated: (user: HumanUser) => void }) {
   const agentServerUrl = apiBaseUrl.startsWith("http")
     ? new URL(apiBaseUrl).origin
@@ -968,7 +1103,7 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
       });
       if (!response.ok) throw new Error("The completed result could not be saved.");
       await checkHealthChecks();
-      setDashboardCheckPhase("Complete and saved to your latest three results");
+      setDashboardCheckPhase("Complete and saved to your health check history");
     } catch (error) {
       setDashboardCheckState("error");
       setDashboardCheckPhase("Quick Health Check could not be completed");
@@ -2048,16 +2183,8 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
                 <button type="button" className="quiet" onClick={() => setDashboardCheckOpen(false)}>Close</button>
               </div>
             </div>}
-            {latestHealthCheck ? <div className={`health-history-layout ${dashboardCheckOpen && dashboardCheckState === "complete" ? "without-summary" : ""}`}>
-              {!(dashboardCheckOpen && dashboardCheckState === "complete") && <div className="saved-health-summary"><span>Latest score</span><strong>{latestHealthCheck.score}<small>/100</small></strong><p>{healthScoreChange === null ? "First saved result" : healthScoreChange === 0 ? "No change from previous check" : `${healthScoreChange > 0 ? "+" : ""}${healthScoreChange} points from previous check`}</p></div>}
-              <div className="saved-health-list">
-                {healthChecks.slice(0, 3).map((run) => <article key={run.id}>
-                  <strong>{run.score}</strong>
-                  <div><span>{new Date(run.created_at).toLocaleString()}</span><small>{run.browser} · {run.latency_ms.toFixed(0)} ms latency</small></div>
-                  <span className={run.score >= 70 ? "good" : "attention"}>{run.score >= 85 ? "Excellent" : run.score >= 70 ? "Good" : run.score >= 50 ? "Fair" : "Attention"}</span>
-                </article>)}
-              </div>
-            </div> : <div className="empty-panel"><strong>No saved health checks yet</strong><span>Run it here in the dashboard. Your result saves automatically.</span><button className="table-action-button" type="button" onClick={() => void runDashboardQuickCheck()}>Start a health check</button></div>}
+            {latestHealthCheck ? <HealthCheckHistory checks={healthChecks} hideLatest={dashboardCheckOpen && dashboardCheckState === "complete"} />
+ : <div className="empty-panel"><strong>No saved health checks yet</strong><span>Run it here in the dashboard. Your result saves automatically.</span><button className="table-action-button" type="button" onClick={() => void runDashboardQuickCheck()}>Start a health check</button></div>}
           </section>
           </>}
 
@@ -2917,10 +3044,10 @@ function LegalPage({ kind }: { kind: "privacy" | "terms" }) {
     <main className="legal-main">
       <section className="legal-hero"><p className="landing-eyebrow"><span /> Clear and human-readable</p><h1>{privacy ? "Privacy Notice" : "Terms of Use"}</h1><p>{privacy ? "What SysWatch measures, what stays on your computer, and how you control your data." : "The practical rules for using SysWatch as a computer-health guide."}</p><small>Last updated November 18, 2026</small></section>
       {privacy ? <div className="legal-content">
-        <section><h2>Quick Health Check</h2><p>The public browser check sends three small requests to this SysWatch server and runs short responsiveness and compute estimates inside the open tab. It can see ordinary browser and device capability information. It cannot read actual Windows CPU or memory usage, files, passwords, running applications, or browsing history.</p><p>Anonymous results are temporary. A result is saved only when a signed-in user starts or saves a check in their workspace; only the latest three account results are kept.</p></section>
+        <section><h2>Quick Health Check</h2><p>The public browser check sends three small requests to this SysWatch server and runs short responsiveness and compute estimates inside the open tab. It can see ordinary browser and device capability information. It cannot read actual Windows CPU or memory usage, files, passwords, running applications, or browsing history.</p><p>Anonymous results are temporary. A result is saved only when a signed-in user starts or saves a check in their workspace; only the latest 30 account results are kept, so you can see how the score changes over time.</p></section>
         <section><h2>Full Windows monitoring</h2><p>After an owner installs and links the Windows monitor, SysWatch receives CPU, memory, disk capacity and activity, network totals, uptime, operating-system information, monitor version, and timestamps. This provides actual system telemetry instead of a browser estimate.</p><p>Optional process diagnostics contain only process name, PID, CPU, and memory. They exclude command lines, file paths, window titles, usernames, and file contents. Optional reliability summaries contain limited provider, event ID, record ID, severity, channel, and time; full Windows event messages stay on the computer.</p></section>
         <section><h2>Ownership and access</h2><p>Every computer, health check, metric, alert, and report belongs to its signed-in owner. Owner checks are enforced by the API, not only by what the dashboard displays. Platform Administrator actions are recorded in an audit trail; passwords and monitor keys are never shown in the portal.</p></section>
-        <section><h2>Retention and your controls</h2><p>Device telemetry and limited reliability events are retained for seven days under the current policy. Saved browser checks keep the latest three results. In the dashboard you can clear a computer's telemetry, unlink or remove a computer, update account details, or permanently delete a regular user account and its owned data.</p></section>
+        <section><h2>Retention and your controls</h2><p>Device telemetry and limited reliability events are retained for seven days under the current policy. Saved browser checks keep the latest 30 results. In the dashboard you can clear a computer's telemetry, unlink or remove a computer, update account details, or permanently delete a regular user account and its owned data.</p></section>
         <section><h2>Local-first status</h2><p>SysWatch is currently designed to run on the owner's computer or private network. A public deployment is blocked by a readiness gate until HTTPS, PostgreSQL, secure cookies, transactional email delivery, and the other listed safeguards are configured.</p></section>
       </div> : <div className="legal-content">
         <section><h2>Purpose</h2><p>SysWatch explains performance and reliability signals in simpler language. It is an informational monitoring aid, not an automatic repair tool, security product, professional diagnostic service, or guarantee that a computer is healthy.</p></section>
