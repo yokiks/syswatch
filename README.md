@@ -39,7 +39,8 @@ The `npm run dev` workflow below is only for frontend development.
 | `server/app/` | FastAPI server: `main.py` (API), `database.py` (SQLite/PostgreSQL), `alert_emails.py` and `weekly_summary.py` (scheduled emails), `email_templates.py` (HTML email layout) |
 | `agent/` | Windows monitor and its installer |
 | `web/src/App.tsx` | Chooses the home page, legal pages, or the dashboard |
-| `web/src/dashboard/useDashboard.tsx` | All dashboard state: loading, polling, and actions |
+| `web/src/dashboard/useDashboard.ts` | Combines the feature hooks and runs the 5-second refresh |
+| `web/src/dashboard/hooks/` | One hook per feature: computers, page navigation, alerts, computer history, reports, devices, health checks, account, platform admin, overview |
 | `web/src/dashboard/Dashboard.tsx` | Sidebar, top bar, and page switching |
 | `web/src/dashboard/pages/` | One file per dashboard page (`OverviewPage.tsx`, `AlertsPage.tsx`, ...) |
 | `web/src/lib/` | API calls, formatting, health scoring and explanations, Quick Health Check |
