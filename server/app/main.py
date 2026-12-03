@@ -383,6 +383,8 @@ SESSION_COOKIE_NAME = "syswatch_session"
 SESSION_HOURS = 12
 rate_limiter = InMemoryRateLimiter()
 RECOMMENDED_AGENT_VERSION = "0.23.0"
+# Literal 422: Starlette renamed its constant (ENTITY -> CONTENT) and older versions lack the new name.
+HTTP_422_UNPROCESSABLE = 422
 MINIMUM_AGENT_VERSION = "0.4.0"
 
 
@@ -1404,7 +1406,7 @@ def machine_metric_history(
 ) -> list[MetricSampleResponse]:
     if hours not in (1, 24):
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=HTTP_422_UNPROCESSABLE,
             detail="hours must be either 1 or 24",
         )
     limit = 120 if hours == 1 else 2880
@@ -1430,7 +1432,7 @@ def machine_monitoring_coverage(
 ) -> MonitoringCoverageResponse:
     if hours not in (1, 24, 168):
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=HTTP_422_UNPROCESSABLE,
             detail="hours must be 1, 24, or 168",
         )
     now = datetime.now(timezone.utc)
@@ -1586,7 +1588,7 @@ def machine_performance_baseline(
 ) -> MachineBaselineResponse:
     if hours not in (24, 168):
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=HTTP_422_UNPROCESSABLE,
             detail="hours must be either 24 or 168",
         )
     rows = list_baseline_samples(
@@ -1630,7 +1632,7 @@ def machine_reliability_events(
 ) -> list[ReliabilityEventResponse]:
     if hours not in (24, 168):
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=HTTP_422_UNPROCESSABLE,
             detail="hours must be either 24 or 168",
         )
     rows = list_reliability_events(
@@ -1670,7 +1672,7 @@ def put_alert_rule(
     maximum = threshold_limits.get(existing_rule["metric"], 1_000_000)
     if update.threshold > maximum:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=HTTP_422_UNPROCESSABLE,
             detail=f"Threshold for {existing_rule['metric']} cannot exceed {maximum}",
         )
     rule = update_alert_rule(settings.database_path, rule_id, update.model_dump())
@@ -1755,7 +1757,7 @@ def performance_report_csv(
 ) -> Response:
     if hours not in (24, 168):
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=HTTP_422_UNPROCESSABLE,
             detail="hours must be either 24 or 168",
         )
     rows = get_report_samples(
@@ -1790,7 +1792,7 @@ def performance_report_pdf(
 ) -> Response:
     if hours not in (24, 168):
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=HTTP_422_UNPROCESSABLE,
             detail="hours must be either 24 or 168",
         )
     rows = get_report_samples(

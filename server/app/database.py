@@ -1555,13 +1555,25 @@ def _evaluate_metric_alerts(
             )
             continue
 
+        # Only the unbroken run of high readings matters, so find the most recent
+        # normal reading first and load just the samples after it, instead of the
+        # machine's whole history (up to ~20,000 rows at seven-day retention).
+        last_normal = connection.execute(
+            f"""
+            SELECT id FROM metric_samples
+            WHERE machine_id = ? AND COALESCE(({sql_expression}), 0) <= ?
+            ORDER BY id DESC
+            LIMIT 1
+            """,
+            (machine_database_id, rule["threshold"]),
+        ).fetchone()
         recent = connection.execute(
             f"""
             SELECT captured_at, {sql_expression} AS metric_value FROM metric_samples
-            WHERE machine_id = ?
+            WHERE machine_id = ? AND id > ?
             ORDER BY id DESC
             """,
-            (machine_database_id,),
+            (machine_database_id, last_normal["id"] if last_normal is not None else 0),
         ).fetchall()
         consecutive_high: list[Any] = []
         for row in recent:
