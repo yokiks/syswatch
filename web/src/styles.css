@@ -235,6 +235,40 @@ a {
   font-size: 0.86rem;
 }
 
+.computer-switcher {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.computer-switcher select {
+  max-width: 280px;
+  min-height: 36px;
+  padding: 0 34px 0 11px;
+  border: 1px solid #d3e0e8;
+  border-radius: 8px;
+  color: #17364d;
+  background: #f7fafc;
+  font: inherit;
+  font-size: 0.86rem;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.computer-switcher select:focus-visible {
+  outline: 2px solid #159bc4;
+  outline-offset: 2px;
+}
+
+.lower-grid.single-page {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.page-heading {
+  align-items: flex-start;
+}
+
 .refresh-button {
   display: inline-flex;
   align-items: center;
@@ -4755,4 +4789,28 @@ h2 {
   .legal-footer > span { display: none; }
   .landing-footer nav { display: none; }
   .landing-footer { grid-template-columns: 1fr auto; }
+}
+
+/* Phones: the computer picker gets its own full-width row under the top-bar buttons. */
+@media (max-width: 640px) {
+  .topbar-inner {
+    flex-wrap: wrap;
+    row-gap: 10px;
+    padding-top: 10px;
+    padding-bottom: 12px;
+  }
+
+  .computer-switcher {
+    order: 2;
+    width: 100%;
+  }
+
+  .computer-switcher .topbar-label {
+    display: none;
+  }
+
+  .computer-switcher select {
+    width: 100%;
+    max-width: none;
+  }
 }

@@ -308,6 +308,36 @@ const iconPaths: Record<IconName, string> = {
   refresh: "M20 11a8 8 0 1 0-2.34 5.66M20 4v7h-7",
 };
 
+const dashboardPages = {
+  overview: { title: "Overview", description: "" },
+  performance: { title: "Performance", description: "Live readings, drives, active programs, and recent history for the selected computer." },
+  alerts: { title: "Alerts", description: "Problems SysWatch detected, what they mean, and the rules that trigger them." },
+  reliability: { title: "Reliability", description: "Crashes, unexpected shutdowns, and failed services reported by Windows." },
+  baseline: { title: "Baseline", description: "How today's readings compare with what is normal for this computer." },
+  troubleshoot: { title: "Troubleshoot", description: "Pick a symptom and get steps based on this computer's real readings." },
+  "health-history": { title: "Health checks", description: "Your saved browser and connection checks." },
+  reports: { title: "Reports", description: "Download performance reports as CSV or PDF." },
+  setup: { title: "Agent setup", description: "Connect a Windows computer so it reports automatically." },
+  services: { title: "Services", description: "Whether the SysWatch server and database are running." },
+  "privacy-center": { title: "Privacy & data", description: "What SysWatch collects from each computer and how to remove it." },
+  account: { title: "Account", description: "Your profile, password, email, and notifications." },
+  "platform-admin": { title: "Platform admin", description: "Users, audit log, backups, retention, and release readiness." },
+} as const;
+
+type DashboardPage = keyof typeof dashboardPages;
+
+// Hashes that point inside a page rather than naming one.
+const hashAliases: Record<string, DashboardPage> = {
+  "getting-started": "overview",
+  machines: "overview",
+};
+
+function pageFromHash(hash: string): DashboardPage {
+  const id = hash.replace(/^#/, "");
+  if (id in dashboardPages) return id as DashboardPage;
+  return hashAliases[id] ?? "overview";
+}
+
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? "/api";
 
 const alertMetricDetails: Record<string, { label: string; unit: string; maximum: number }> = {
@@ -932,41 +962,36 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
     return () => window.clearInterval(refreshTimer);
   }, []);
 
-  // Highlight the sidebar link for the section currently at the top of the screen.
-  const [activeSection, setActiveSection] = useState("overview");
+  // Each sidebar link is its own page, chosen by the URL hash (#alerts, #reports, ...),
+  // so Back, Refresh, and bookmarks keep working without a router library.
+  const [page, setPage] = useState<DashboardPage>(() => pageFromHash(window.location.hash));
+  const [hashTarget, setHashTarget] = useState(() => window.location.hash.slice(1));
   useEffect(() => {
-    const sectionIds = ["overview", "performance", "alerts", "reliability", "baseline", "troubleshoot", "health-history", "reports", "setup", "services", "privacy-center", "account", "platform-admin"];
-    let frame = 0;
-    const update = () => {
-      frame = 0;
-      let current = "overview";
-      let currentTop = -Infinity;
-      for (const id of sectionIds) {
-        const element = document.getElementById(id);
-        if (!element) continue;
-        const top = element.getBoundingClientRect().top;
-        if (top <= 140 && top > currentTop) {
-          current = id;
-          currentTop = top;
-        }
-      }
-      if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4) {
-        const visible = sectionIds.filter((id) => document.getElementById(id));
-        const lastHash = window.location.hash.slice(1);
-        if (visible.includes(lastHash)) current = lastHash;
-      }
-      setActiveSection(current);
+    const onHashChange = () => {
+      setPage(pageFromHash(window.location.hash));
+      setHashTarget(window.location.hash.slice(1));
     };
-    const onScroll = () => { if (!frame) frame = window.requestAnimationFrame(update); };
-    window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("hashchange", onScroll);
-    update();
-    return () => {
-      window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("hashchange", onScroll);
-      if (frame) window.cancelAnimationFrame(frame);
-    };
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
   }, []);
+  useEffect(() => {
+    // Open a page at its top, unless the link pointed at a part inside it (e.g. #machines).
+    const target = hashTarget && hashTarget !== page ? document.getElementById(hashTarget) : null;
+    // "instant": the stylesheet enables smooth scrolling, but a new page should not glide into place.
+    if (target) target.scrollIntoView({ block: "start", behavior: "instant" });
+    else window.scrollTo({ top: 0, behavior: "instant" });
+    // Keep the active link visible inside the sidebar (vertical) or phone menu (horizontal)
+    // without scrollIntoView, which would also scroll the page itself.
+    const nav = document.querySelector<HTMLElement>(".side-nav");
+    const activeLink = nav?.querySelector<HTMLElement>("a.active");
+    if (nav && activeLink) {
+      const navBox = nav.getBoundingClientRect();
+      const linkBox = activeLink.getBoundingClientRect();
+      if (linkBox.left < navBox.left || linkBox.right > navBox.right) nav.scrollLeft += linkBox.left - navBox.left - 16;
+      if (linkBox.top < navBox.top || linkBox.bottom > navBox.bottom) nav.scrollTop += linkBox.top - navBox.top - 16;
+    }
+    document.title = `${dashboardPages[page].title} - SysWatch`;
+  }, [page, hashTarget]);
 
   useEffect(() => {
     if (!alertsLoaded) return;
@@ -1224,6 +1249,7 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
   function showOnboarding() {
     setOnboardingExpanded(true);
     try { window.localStorage.removeItem(`syswatch-onboarding-${user.id}`); } catch { /* Browser storage is optional. */ }
+    if (window.location.hash !== "#getting-started") window.location.hash = "getting-started";
     window.setTimeout(() => document.querySelector("#getting-started")?.scrollIntoView({ behavior: "smooth", block: "start" }), 0);
   }
 
@@ -1601,11 +1627,15 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
     setDeleteSubmitting(false);
   }
 
-  const navLink = (section: string, icon: IconName, label: string) => (
+  // Regular Users who open #platform-admin land on Overview instead of a blank page.
+  const activePage: DashboardPage = page === "platform-admin" && !isAdmin ? "overview" : page;
+  const showPage = (...pages: DashboardPage[]) => pages.includes(activePage);
+
+  const navLink = (section: DashboardPage, icon: IconName, label: string) => (
     <a
       href={`#${section}`}
-      className={activeSection === section ? "active" : undefined}
-      aria-current={activeSection === section ? "location" : undefined}
+      className={activePage === section ? "active" : undefined}
+      aria-current={activePage === section ? "page" : undefined}
     >
       <Icon name={icon} /><span>{label}</span>
     </a>
@@ -1655,10 +1685,17 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
       <main className="dashboard">
         <header className="topbar">
           <div className="topbar-inner">
-            <div>
+            {machines.length > 0 ? <label className="computer-switcher">
+              <span className="topbar-label">Computer</span>
+              <select value={selectedMachineId ?? ""} onChange={(event) => setSelectedMachineId(event.target.value)} aria-label="Selected computer">
+                {machines.map((machine) => <option key={machine.machine_id} value={machine.machine_id}>
+                  {machine.display_name ?? machine.hostname}{machine.status === "offline" ? " (offline)" : ""}
+                </option>)}
+              </select>
+            </label> : <div>
               <span className="topbar-label">Monitoring workspace</span>
               <strong>Local environment</strong>
-            </div>
+            </div>}
             <div className="topbar-actions">
               <span className={`role-badge ${user.role}`}>{user.role === "admin" ? "Platform admin" : "User"}</span>
               <button className="refresh-button" type="button" onClick={() => void refreshAll()} disabled={serviceState.kind === "loading"}>
@@ -1671,6 +1708,14 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
         </header>
 
         <div className="dashboard-content">
+          {activePage !== "overview" && <section className="dashboard-heading page-heading">
+            <div>
+              <h1>{dashboardPages[activePage].title}</h1>
+              <p>{dashboardPages[activePage].description}</p>
+            </div>
+          </section>}
+
+          {showPage("overview") && <>
           <section className="dashboard-heading" id="overview">
             <div>
               <p className="eyebrow">System monitoring dashboard</p>
@@ -1681,7 +1726,9 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
               <span />{deviceHealth.label}
             </span>
           </section>
+          </>}
 
+          {showPage("overview") && <>
           {initialDataLoaded && !onboardingComplete && <section className={`panel onboarding-panel ${onboardingExpanded ? "expanded" : "collapsed"}`} id="getting-started" aria-labelledby="onboarding-title">
             {onboardingExpanded ? <>
               <div className="onboarding-heading">
@@ -1699,7 +1746,9 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
               <p className="onboarding-note">Quick Health Check needs no installation. Full Windows monitoring needs the installer only once; afterward it starts and reports automatically when the User signs in to Windows.</p>
             </> : <button className="onboarding-resume" type="button" onClick={showOnboarding}><span><strong>Continue setting up SysWatch</strong><small>{onboardingCompletedCount} of {onboardingSteps.length} steps complete</small></span><b>Show checklist</b></button>}
           </section>}
+          </>}
 
+          {showPage("overview") && <>
           <section className="summary-grid" aria-label="System summary">
             <article className="summary-card">
               <span className="summary-label">Computer health</span>
@@ -1722,7 +1771,9 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
               <small>{sample ? formatCapturedAt(sample.captured_at) : "No sample received"}</small>
             </article>
           </section>
+          </>}
 
+          {showPage("overview") && <>
           <section className={`panel device-health-panel ${deviceHealth.level}`} aria-labelledby="device-health-title">
             <div className="device-health-overview">
               <div className="device-health-score" aria-label={deviceHealth.score === null ? "Computer health score unavailable" : `Computer health score ${deviceHealth.score} out of 100`}>
@@ -1746,7 +1797,9 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
             </div>}
             <p className="health-score-note">This score explains the latest installed-monitor reading. It is separate from the browser-only Quick Health Check below and is not a hardware diagnostic.</p>
           </section>
+          </>}
 
+          {showPage("overview") && <>
           <section className={`panel daily-summary-panel ${dailySummary?.status ?? "no_data"}`} aria-labelledby="daily-summary-title">
             <div className="daily-summary-heading">
               <div>
@@ -1770,7 +1823,9 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
               <p className="health-score-note">This recap summarizes {dailySummary.sample_count.toLocaleString()} saved readings. Peaks are context—not proof of a sustained fault or a hardware diagnosis.</p>
             </> : <div className="empty-panel"><strong>Recap unavailable</strong><span>Refresh after the monitoring service is reachable.</span></div>}
           </section>
+          </>}
 
+          {showPage("baseline") && <>
           <section className="panel baseline-panel" id="baseline" aria-labelledby="baseline-title">
             <div className="panel-heading history-heading">
               <div><span className="panel-kicker">Personal performance baseline</span><h2 id="baseline-title">Current vs. usual for this computer</h2></div>
@@ -1795,7 +1850,9 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
             </div>}
             <p className="health-score-note">A personal baseline adds context but does not replace fixed safety thresholds. A value can be usual for this computer and still deserve attention if it is consistently too high.</p>
           </section>
+          </>}
 
+          {showPage("troubleshoot") && <>
           <section className="panel troubleshooting-panel" id="troubleshoot" aria-labelledby="troubleshooting-title">
             <div className="panel-heading">
               <div><span className="panel-kicker">Guided troubleshooting</span><h2 id="troubleshooting-title">What problem are you noticing?</h2></div>
@@ -1822,7 +1879,9 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
               <p className="troubleshooting-safety">Use these steps as guidance, not a diagnosis. If crashes repeat, data is at risk, or you are unsure about a Windows process or service, stop and ask a qualified technician.</p>
             </div> : <div className="troubleshooting-empty"><span>1</span><strong>Choose one concern above</strong><small>Your guide will use the selected computer's current telemetry, saved browser estimate, and opted-in diagnostics.</small></div>}
           </section>
+          </>}
 
+          {showPage("health-history") && <>
           <section className="panel health-history-panel" id="health-history" aria-labelledby="health-history-title">
             <div className="panel-heading">
               <div><span className="panel-kicker">Browser-only estimates</span><h2 id="health-history-title">Quick Health Check history</h2></div>
@@ -1849,7 +1908,9 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
               </div>
             </div> : <div className="empty-panel"><strong>No saved health checks yet</strong><span>Run it here in the dashboard. Your result saves automatically.</span><button className="table-action-button" type="button" onClick={() => void runDashboardQuickCheck()}>Start a health check</button></div>}
           </section>
+          </>}
 
+          {showPage("performance") && <>
           <section className="dashboard-grid" id="performance">
             <article className="panel performance-panel">
               <div className="panel-heading">
@@ -1914,7 +1975,9 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
               </dl>
             </article>
           </section>
+          </>}
 
+          {showPage("performance") && <>
           <section className="panel drive-panel" aria-labelledby="drive-panel-title">
             <div className="panel-heading">
               <div><span className="panel-kicker">Storage capacity by drive</span><h2 id="drive-panel-title">Drive space</h2></div>
@@ -1933,7 +1996,9 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
               })}
             </div> : <div className="empty-panel"><strong>Waiting for drive details</strong><span>The updated Windows monitor will report each accessible drive on its next sample.</span></div>}
           </section>
+          </>}
 
+          {showPage("performance") && <>
           <section className="panel process-diagnostics-panel" aria-labelledby="process-diagnostics-title">
             <div className="panel-heading">
               <div><span className="panel-kicker">Opt-in cause finder</span><h2 id="process-diagnostics-title">What's using your resources?</h2></div>
@@ -1969,7 +2034,9 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
               <a className="table-action-button" href="#setup">Go to Agent setup</a>
             </div>}
           </section>
+          </>}
 
+          {showPage("reliability") && <>
           <section className="panel reliability-panel" id="reliability" aria-labelledby="reliability-title">
             <div className="panel-heading history-heading">
               <div><span className="panel-kicker">Opt-in Windows event summary</span><h2 id="reliability-title">Reliability events</h2></div>
@@ -1995,7 +2062,9 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
             </div> : selectedMachine?.reliability_monitoring_enabled ? <div className="reliability-clear-state"><span>✓</span><div><strong>No critical Windows reliability events found</strong><small>Nothing matching the limited System and Application error filter was received in this time range.</small></div></div> : <div className="process-disabled-state"><div><strong>Reliability monitoring is off</strong><span>General performance monitoring still works. Rerun the Windows monitor installer and answer Yes to Windows reliability monitoring to see crash, shutdown, service, and storage event summaries.</span></div><a className="table-action-button" href="#setup">Go to Agent setup</a></div>}
             <p className="process-privacy-note">SysWatch stores only provider, event ID, record ID, severity, channel, and time for seven days. Full event messages and personal details remain on the Windows computer.</p>
           </section>
+          </>}
 
+          {showPage("performance") && <>
           <section className="panel history-panel" aria-labelledby="history-title">
             <div className="panel-heading history-heading">
               <div><span className="panel-kicker">Stored telemetry</span><h2 id="history-title">CPU and memory history</h2></div>
@@ -2023,7 +2092,9 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
               <div className="empty-panel"><strong>More history is needed</strong><span>Keep the agent running. The chart appears after at least two samples exist in this time range.</span></div>
             )}
           </section>
+          </>}
 
+          {showPage("overview") && <>
           <section className="panel machines-panel" id="machines" aria-labelledby="machines-title">
             <div className="panel-heading">
               <div><span className="panel-kicker">Registered agents</span><h2 id="machines-title">Machines</h2></div>
@@ -2052,7 +2123,9 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
             )}
             {machineNotice && <p className="machine-management-notice" role="status">{machineNotice}</p>}
           </section>
+          </>}
 
+          {showPage("alerts") && <>
           <section className="alerts-grid" id="alerts">
             <article className="panel alerts-panel">
               <div className="panel-heading">
@@ -2132,7 +2205,9 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
               })}</div> : <div className="permission-note"><strong>User access</strong><span>You can inspect and acknowledge your alerts. Only the Platform Administrator can change the global alert rules.</span></div>}
             </article>
           </section>
+          </>}
 
+          {showPage("reports") && <>
           <section className="panel reports-panel" id="reports">
             <div className="panel-heading">
               <div><span className="panel-kicker">Data export and maintenance</span><h2>Performance report</h2></div>
@@ -2149,17 +2224,19 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
             {reportNotice && <p className="report-download-notice" role="status">{reportNotice}</p>}
             <p className="report-note">Backups preserve the complete SQLite database. Run <code>.\scripts\backup-syswatch.ps1</code> from the project root.</p>
           </section>
+          </>}
 
-          <section className="lower-grid" id="services">
-            <article className="panel services-panel">
+          {showPage("services", "setup") && <>
+          <section className="lower-grid single-page" id="services">
+            {showPage("services") && <article className="panel services-panel">
               <div className="panel-heading"><div><span className="panel-kicker">Infrastructure</span><h2>Service health</h2></div></div>
               <div className="service-list">
                 <div><span className={`service-indicator ${serviceState.kind === "connected" ? "online" : ""}`} /><div><strong>FastAPI</strong><small>{serviceState.kind === "connected" ? `${serviceState.health.service} v${serviceState.health.version}` : "Not connected"}</small></div><b>{serviceState.kind === "connected" ? "Online" : "Offline"}</b></div>
                 <div><span className={`service-indicator ${serviceState.kind === "connected" && serviceState.health.database === "connected" ? "online" : ""}`} /><div><strong>SQLite</strong><small>Local telemetry database</small></div><b>{serviceState.kind === "connected" && serviceState.health.database === "connected" ? "Online" : "Offline"}</b></div>
               </div>
-            </article>
+            </article>}
 
-            <article className="panel setup-panel" id="setup">
+            {showPage("setup") && <article className="panel setup-panel" id="setup">
               <div className="panel-heading"><div><span className="panel-kicker">Install once</span><h2>Connect a Windows computer</h2></div></div>
               <p>Download the monitor, generate a code, then double-click the installer. No PowerShell commands are required.</p>
               {agentRelease && <div className="agent-release-card">
@@ -2180,9 +2257,11 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
               </div>}
               <p className="setup-note">The dashboard checks automatically. Once connected, monitoring starts in the background whenever that User signs in to Windows.</p>
               <details className="manual-agent-setup"><summary>Developer/manual setup</summary><code>.\.venv\Scripts\syswatch-agent.exe --device-code CODE --once</code></details>
-            </article>
+            </article>}
           </section>
+          </>}
 
+          {showPage("platform-admin") && <>
           {isAdmin && <section className="panel users-panel platform-admin-panel" id="platform-admin" aria-labelledby="platform-admin-title">
             <div className="panel-heading">
               <div><span className="panel-kicker">Platform operations</span><h2 id="platform-admin-title">Platform Admin</h2></div>
@@ -2258,7 +2337,9 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
               </div>
             </div>
           </section>}
+          </>}
 
+          {showPage("privacy-center") && <>
           <section className="panel privacy-center-panel" id="privacy-center" aria-labelledby="privacy-center-title">
             <div className="panel-heading"><div><span className="panel-kicker">Transparent by design</span><h2 id="privacy-center-title">Privacy & data controls</h2></div><span className="retention-badge">7-day telemetry retention</span></div>
             <p className="privacy-center-intro">SysWatch collects only the monitoring fields needed to explain computer health. It does not collect passwords, file contents, command lines, window titles, or browsing history.</p>
@@ -2274,7 +2355,9 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
               <a href="/terms">Read Terms of Use <span aria-hidden="true">→</span></a>
             </div>
           </section>
+          </>}
 
+          {showPage("account") && <>
           <section className="panel account-panel" id="account" aria-labelledby="account-title">
             <div className="panel-heading"><div><span className="panel-kicker">Personal settings</span><h2 id="account-title">Account</h2></div><span className={`role-badge ${user.role}`}>{user.role === "admin" ? "Platform admin" : "User"}</span></div>
             <div className="account-layout">
@@ -2321,6 +2404,7 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
             </div>
             {accountNotice && <p className="admin-notice" role="status">{accountNotice}</p>}
           </section>
+          </>}
         </div>
       </main>
     </div>
