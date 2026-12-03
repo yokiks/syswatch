@@ -65,7 +65,7 @@ jobs:
           }
 
   web:
-    name: Web build
+    name: Web build and tests
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -81,3 +81,5 @@ jobs:
         run: npm ci
       - name: Type-check and build
         run: npm run build
+      - name: Run tests
+        run: npm test
