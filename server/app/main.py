@@ -568,9 +568,17 @@ def summarize_baseline(values: list[float]) -> BaselineMetricResponse:
     )
 
 
+USERNAME_PATTERN = re.compile(r"[A-Za-z0-9._-]+")
+
+
 def validate_new_user(request: UserCreateRequest) -> None:
     if not (3 <= len(request.username.strip()) <= 50):
         raise HTTPException(status_code=422, detail="Username must contain 3 to 50 characters")
+    if not USERNAME_PATTERN.fullmatch(request.username.strip()):
+        raise HTTPException(
+            status_code=422,
+            detail="Username can only use letters, numbers, periods, underscores, and hyphens",
+        )
     if not (2 <= len(request.display_name.strip()) <= 80):
         raise HTTPException(status_code=422, detail="Display name must contain 2 to 80 characters")
     if len(request.password) < 10:
@@ -1966,6 +1974,11 @@ if settings.web_dist_path.joinpath("index.html").is_file():
     @app.get("/terms", include_in_schema=False)
     async def web_app_page() -> FileResponse:
         return FileResponse(settings.web_dist_path.joinpath("index.html"))
+
+    @app.get("/favicon.ico", include_in_schema=False)
+    async def favicon() -> FileResponse:
+        # Browsers and PDF viewers still ask for /favicon.ico; answer with the SVG icon.
+        return FileResponse(settings.web_dist_path.joinpath("favicon.svg"), media_type="image/svg+xml")
 
     app.mount(
         "/",

@@ -13,6 +13,9 @@ from syswatch_agent.collector import collect_metric_sample
 from syswatch_agent.config import AgentConfig, load_agent_config, save_agent_config
 
 
+DEFAULT_SERVER_URL = "http://127.0.0.1:8000"
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Collect and submit SysWatch metrics")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
@@ -20,8 +23,8 @@ def parse_args() -> argparse.Namespace:
     reliability_environment = os.getenv("SYSWATCH_COLLECT_RELIABILITY_EVENTS")
     parser.add_argument(
         "--server-url",
-        default=os.getenv("SYSWATCH_SERVER_URL", "http://127.0.0.1:8000"),
-        help="Base URL of the SysWatch API server",
+        default=os.getenv("SYSWATCH_SERVER_URL") or None,
+        help=f"Base URL of the SysWatch API server (default: the saved address, or {DEFAULT_SERVER_URL})",
     )
     parser.add_argument(
         "--interval",
@@ -123,9 +126,16 @@ def main() -> None:
         raise SystemExit("--interval must be greater than zero")
 
     try:
-        config = ensure_registration(args.server_url, args.config_path, args.device_code)
+        config = ensure_registration(args.server_url or DEFAULT_SERVER_URL, args.config_path, args.device_code)
     except MetricSubmissionError as error:
         raise SystemExit(f"Agent registration failed: {error}") from error
+
+    # An address given on the command line (or in SYSWATCH_SERVER_URL) wins over the saved
+    # one, so a moved server only needs a new --server-url, not a fresh registration.
+    if args.server_url and args.server_url.rstrip("/") != config.server_url.rstrip("/"):
+        config = replace(config, server_url=args.server_url.rstrip("/"))
+        save_agent_config(args.config_path, config)
+        print(f"Server address updated to {config.server_url}")
 
     if args.collect_processes is not None and args.collect_processes != config.collect_processes:
         config = replace(config, collect_processes=args.collect_processes)

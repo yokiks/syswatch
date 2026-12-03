@@ -4845,3 +4845,15 @@ h2 {
 .rule-notice.error {
   color: #b4233c;
 }
+
+/* Shown while the dashboard cannot reach the server. */
+.connection-notice {
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  border: 1px solid #e3b341;
+  border-radius: 8px;
+  background: #fff8e1;
+  color: #6b4a00;
+  font-size: 0.875rem;
+  font-weight: 600;
+}

@@ -1091,6 +1091,22 @@ def test_dashboard_api_requires_login_and_user_cannot_manage_platform(tmp_path: 
         assert client.get("/api/v1/machines").json()[0]["hostname"] == "viewer-machine"
 
 
+def test_usernames_with_spaces_or_symbols_are_rejected(tmp_path: Path) -> None:
+    with build_client(tmp_path) as client:
+        for bad_name in ("bad name!", "lab pc", "<script>"):
+            response = client.post(
+                "/api/v1/users",
+                json={"username": bad_name, "display_name": "Bad Name", "password": "long-enough-password", "role": "viewer"},
+            )
+            assert response.status_code == 422, bad_name
+            assert "letters, numbers" in response.json()["detail"]
+        accepted = client.post(
+            "/api/v1/users",
+            json={"username": "lab.admin_2-b", "display_name": "Lab Admin", "password": "long-enough-password", "role": "viewer"},
+        )
+        assert accepted.status_code == 201
+
+
 def test_platform_admin_overview_user_management_and_audit_log(tmp_path: Path) -> None:
     with build_client(tmp_path) as client:
         overview = client.get("/api/v1/admin/overview")

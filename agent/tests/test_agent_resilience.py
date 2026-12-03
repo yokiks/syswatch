@@ -120,5 +120,30 @@ class AgentLoopTests(unittest.TestCase):
         self.assertEqual(len(attempts), 3, "the agent should retry after each failure")
 
 
+class ServerUrlTests(unittest.TestCase):
+    def run_once(self, saved_url: str, given_url: str | None) -> AgentConfig:
+        import tempfile
+        from syswatch_agent.config import load_agent_config, save_agent_config
+
+        with tempfile.TemporaryDirectory() as folder:
+            config_path = Path(folder, "agent.json")
+            save_agent_config(config_path, AgentConfig(server_url=saved_url, machine_id="m", agent_key="k", hostname="PC"))
+            args = argparse.Namespace(
+                interval=30.0, once=True, config_path=config_path, server_url=given_url,
+                device_code=None, collect_processes=None, collect_reliability_events=None,
+            )
+            used = []
+            with mock.patch.object(agent_main, "parse_args", return_value=args),                  mock.patch.object(agent_main, "collect_and_submit", side_effect=used.append),                  mock.patch("builtins.print"):
+                agent_main.main()
+            self.assertEqual(used[0].server_url, load_agent_config(config_path).server_url)
+            return used[0]
+
+    def test_new_server_url_replaces_the_saved_one(self) -> None:
+        self.assertEqual(self.run_once("http://old:8000", "http://new:8000/").server_url, "http://new:8000")
+
+    def test_saved_server_url_is_kept_when_none_is_given(self) -> None:
+        self.assertEqual(self.run_once("http://old:8000", None).server_url, "http://old:8000")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -769,6 +769,7 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
       : window.location.origin;
   const [serviceState, setServiceState] = useState<ServiceState>({ kind: "loading" });
   const [machines, setMachines] = useState<MachineSummary[]>([]);
+  const [serverUnreachable, setServerUnreachable] = useState(false);
   const [selectedMachineId, setSelectedMachineId] = useState<string | null>(null);
   const [historyRange, setHistoryRange] = useState<1 | 24>(1);
   const [history, setHistory] = useState<MetricSample[]>([]);
@@ -864,9 +865,18 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
     }
   }
 
-  async function checkMachines() {
+  /** Returns false only when the server could not be reached at all. */
+  async function checkMachines(): Promise<boolean> {
+    let response: Response;
     try {
-      const response = await apiFetch(`${apiBaseUrl}/v1/machines`);
+      response = await apiFetch(`${apiBaseUrl}/v1/machines`);
+    } catch {
+      // Network failure: keep showing the last data instead of emptying the dashboard.
+      setServerUnreachable(true);
+      return false;
+    }
+    setServerUnreachable(false);
+    try {
       if (!response.ok) throw new Error(`Machines request failed with HTTP ${response.status}.`);
       const receivedMachines = (await response.json()) as MachineSummary[];
       setMachines(receivedMachines);
@@ -874,6 +884,7 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
     } catch {
       setMachines([]);
     }
+    return true;
   }
 
   async function checkAlerts() {
@@ -975,11 +986,24 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
 
   useEffect(() => {
     void refreshAll();
-    const refreshTimer = window.setInterval(() => {
-      void checkMachines();
-      void checkAlerts();
-    }, 5_000);
-    return () => window.clearInterval(refreshTimer);
+    // Refresh every 5 seconds; while the server is unreachable, wait twice as long
+    // after each failed attempt (up to a minute) instead of retrying non-stop.
+    let delay = 5_000;
+    let refreshTimer = 0;
+    let stopped = false;
+    const scheduleRefresh = () => {
+      refreshTimer = window.setTimeout(async () => {
+        const reachable = await checkMachines();
+        if (reachable) void checkAlerts();
+        delay = reachable ? 5_000 : Math.min(delay * 2, 60_000);
+        if (!stopped) scheduleRefresh();
+      }, delay);
+    };
+    scheduleRefresh();
+    return () => {
+      stopped = true;
+      window.clearTimeout(refreshTimer);
+    };
   }, []);
 
   // Each sidebar link is its own page, chosen by the URL hash (#alerts, #reports, ...),
@@ -1352,7 +1376,7 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
       const response = await apiFetch(`${apiBaseUrl}/v1/reports/performance.${format}?${query.toString()}`, { cache: "no-store" });
       if (!response.ok) {
         const body = await response.json().catch(() => null) as { detail?: string } | null;
-        throw new Error(body?.detail ?? `Report download failed with HTTP ${response.status}.`);
+        throw new Error(apiErrorMessage(body, `Report download failed with HTTP ${response.status}.`));
       }
       const blob = await response.blob();
       if (!blob.size) throw new Error("The server returned an empty report file.");
@@ -1399,8 +1423,8 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
       setAdminNotice("User account created.");
       await checkAdminPortal();
     } else {
-      const error = (await response.json()) as { detail?: string };
-      setAdminNotice(error.detail ?? "Could not create the user.");
+      const error = await response.json().catch(() => null);
+      setAdminNotice(apiErrorMessage(error, "Could not create the user."));
     }
   }
 
@@ -1414,8 +1438,8 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
       setAdminNotice(`${account.display_name} was ${account.is_active ? "suspended" : "reactivated"}.`);
       await checkAdminPortal();
     } else {
-      const error = (await response.json()) as { detail?: string };
-      setAdminNotice(error.detail ?? "Could not update the account.");
+      const error = await response.json().catch(() => null);
+      setAdminNotice(apiErrorMessage(error, "Could not update the account."));
     }
   }
 
@@ -1425,7 +1449,7 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
     try {
       const response = await apiFetch(`${apiBaseUrl}/v1/admin/backups`, { method: "POST" });
       const body = await response.json().catch(() => null) as BackupSummary | { detail?: string } | null;
-      if (!response.ok) throw new Error(body && "detail" in body ? body.detail : "Verified backup could not be created.");
+      if (!response.ok) throw new Error(apiErrorMessage(body, "Verified backup could not be created."));
       const backup = body as BackupSummary;
       setAdminNotice(`Verified backup ${backup.filename} was created successfully.`);
       await checkAdminPortal();
@@ -1451,7 +1475,7 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
         body: JSON.stringify({ confirmation: "PRUNE" }),
       });
       const body = await response.json().catch(() => null) as { metric_samples_deleted?: number; reliability_events_deleted?: number; detail?: string } | null;
-      if (!response.ok) throw new Error(body?.detail ?? "Retention cleanup could not run.");
+      if (!response.ok) throw new Error(apiErrorMessage(body, "Retention cleanup could not run."));
       setAdminNotice(`Retention complete: ${body?.metric_samples_deleted ?? 0} telemetry samples and ${body?.reliability_events_deleted ?? 0} reliability events deleted.`);
       await Promise.all([checkAdminPortal(), checkMachines(), checkAlerts()]);
     } catch (error) {
@@ -1492,7 +1516,7 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
       await checkMachines();
     } else {
       const body = await response.json().catch(() => null) as { detail?: string } | null;
-      setMachineNotice(body?.detail ?? "Could not rename this computer.");
+      setMachineNotice(apiErrorMessage(body, "Could not rename this computer."));
     }
     setMachineSaving(false);
   }
@@ -1504,7 +1528,7 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
     const response = await apiFetch(`${apiBaseUrl}/v1/machines/${machine.machine_id}`, { method: "DELETE" });
     if (!response.ok) {
       const body = await response.json().catch(() => null) as { detail?: string } | null;
-      setMachineNotice(body?.detail ?? "Could not remove this computer.");
+      setMachineNotice(apiErrorMessage(body, "Could not remove this computer."));
       return;
     }
     if (alertMachineFilter === machine.machine_id) setAlertMachineFilter("all");
@@ -1528,7 +1552,7 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
     });
     if (!response.ok) {
       const body = await response.json().catch(() => null) as { detail?: string } | null;
-      setMachineNotice(body?.detail ?? "Could not clear stored monitoring data.");
+      setMachineNotice(apiErrorMessage(body, "Could not clear stored monitoring data."));
       return;
     }
     const result = await response.json() as { metric_samples_deleted: number; reliability_events_deleted: number; alerts_deleted: number };
@@ -1560,8 +1584,8 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
       onUserUpdated(updated);
       setAccountNotice("Profile updated.");
     } else {
-      const body = (await response.json()) as { detail?: string };
-      setAccountNotice(body.detail ?? "Could not update the profile.");
+      const body = await response.json().catch(() => null);
+      setAccountNotice(apiErrorMessage(body, "Could not update the profile."));
     }
   }
 
@@ -1579,8 +1603,8 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
       await onLogout();
       return;
     }
-    const body = (await response.json()) as { detail?: string };
-    setAccountNotice(body.detail ?? "Could not change the password.");
+    const body = await response.json().catch(() => null);
+    setAccountNotice(apiErrorMessage(body, "Could not change the password."));
   }
 
   async function saveRecoveryEmail(event: FormEvent<HTMLFormElement>) {
@@ -1599,7 +1623,7 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
       setAccountNotice("Recovery email saved. Check your inbox for verification instructions; local mode writes them to the development outbox instead.");
     } else {
       const body = await response.json().catch(() => null) as { detail?: string } | null;
-      setAccountNotice(body?.detail ?? "Could not save the recovery email.");
+      setAccountNotice(apiErrorMessage(body, "Could not save the recovery email."));
     }
     setEmailSubmitting(false);
   }
@@ -1609,7 +1633,7 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
     setAccountNotice("");
     const response = await apiFetch(`${apiBaseUrl}/v1/auth/request-email-verification`, { method: "POST" });
     const body = await response.json().catch(() => null) as { detail?: string; message?: string } | null;
-    setAccountNotice(response.ok ? body?.message ?? "Verification instructions created." : body?.detail ?? "Could not create verification instructions.");
+    setAccountNotice(response.ok ? body?.message ?? "Verification instructions created." : apiErrorMessage(body, "Could not create verification instructions."));
     setEmailSubmitting(false);
   }
 
@@ -1671,7 +1695,7 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
       return;
     }
     const body = await response.json().catch(() => null) as { detail?: string } | null;
-    setAccountNotice(body?.detail ?? "Could not delete the account.");
+    setAccountNotice(apiErrorMessage(body, "Could not delete the account."));
     setDeleteSubmitting(false);
   }
 
@@ -1753,6 +1777,9 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
         </header>
 
         <div className="dashboard-content">
+          {serverUnreachable && <p className="connection-notice" role="status">
+            Can't reach the SysWatch server. Showing the last data received; retrying automatically.
+          </p>}
           {activePage !== "overview" && <section className="dashboard-heading page-heading">
             <div>
               <h1>{dashboardPages[activePage].title}</h1>
@@ -2338,7 +2365,7 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
             <div className="users-layout">
               <form className="user-form" onSubmit={(event) => void createHumanUser(event)}>
                 <h3>Create managed account</h3>
-                <label>Username<input required minLength={3} value={newUser.username} onChange={(event) => setNewUser({ ...newUser, username: event.target.value })} /></label>
+                <label>Username<input required minLength={3} maxLength={50} pattern={"[A-Za-z0-9._\\-]+"} title="Letters, numbers, periods, underscores, and hyphens" value={newUser.username} onChange={(event) => setNewUser({ ...newUser, username: event.target.value })} /></label>
                 <label>Display name<input required minLength={2} value={newUser.display_name} onChange={(event) => setNewUser({ ...newUser, display_name: event.target.value })} /></label>
                 <PasswordInput label="Temporary password" minLength={10} autoComplete="new-password" value={newUser.password} onChange={(password) => setNewUser({ ...newUser, password })} />
                 <label>Role<select value={newUser.role} onChange={(event) => setNewUser({ ...newUser, role: event.target.value as "admin" | "viewer" })}><option value="viewer">User</option><option value="admin">Platform Admin</option></select></label>
@@ -2597,7 +2624,7 @@ function Landing() {
     }
     const error = await response.json().catch(() => null) as { detail?: string } | null;
     if (response.status === 401) await refreshLandingAuth();
-    setSaveError(error?.detail ?? "The result could not be saved. Please try again.");
+    setSaveError(apiErrorMessage(error, "The result could not be saved. Please try again."));
     setSaveStatus("error");
   }
 
@@ -2837,8 +2864,8 @@ function LegacyAccessScreen({ setupRequired, setupTokenRequired, onAuthenticated
         body: JSON.stringify(payload),
       });
       if (!response.ok) {
-        const body = (await response.json()) as { detail?: string };
-        throw new Error(body.detail ?? "Access request failed.");
+        const body = await response.json().catch(() => null);
+        throw new Error(apiErrorMessage(body, "Access request failed."));
       }
       onAuthenticated((await response.json()) as HumanUser);
     } catch (reason) {
@@ -2874,7 +2901,7 @@ function LegacyAccessScreen({ setupRequired, setupTokenRequired, onAuthenticated
           <form onSubmit={(event) => void submit(event)}>
             {creatingAccount && <label>Display name<input required minLength={2} autoComplete="name" value={displayName} onChange={(event) => setDisplayName(event.target.value)} placeholder={setupRequired ? "System Administrator" : "Your name"} /></label>}
             {setupRequired && setupTokenRequired && <label>Deployment setup token<input required type="password" autoComplete="off" value={setupToken} onChange={(event) => setSetupToken(event.target.value)} placeholder="From the Render environment settings" /></label>}
-            <label>Username<input required minLength={3} autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} placeholder="Enter your username" /></label>
+            <label>Username<input required minLength={3} pattern={creatingAccount ? "[A-Za-z0-9._\\-]+" : undefined} title={creatingAccount ? "Letters, numbers, periods, underscores, and hyphens" : undefined} autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} placeholder="Enter your username" /></label>
             <PasswordInput label="Password" minLength={creatingAccount ? 10 : undefined} autoComplete={creatingAccount ? "new-password" : "current-password"} value={password} onChange={setPassword} placeholder={creatingAccount ? "At least 10 characters" : "Enter your password"} />
             {error && <p className="access-error" role="alert">{error}</p>}
             <button type="submit" disabled={submitting}>{submitting ? "Please wait…" : setupRequired ? "Create Platform Administrator" : registering ? "Create my account" : "Sign in to dashboard"}<span aria-hidden="true">→</span></button>
@@ -2947,8 +2974,8 @@ function AccessScreen({
         body: JSON.stringify(payload),
       });
       if (!response.ok) {
-        const body = (await response.json()) as { detail?: string };
-        throw new Error(body.detail ?? "Access request failed.");
+        const body = await response.json().catch(() => null);
+        throw new Error(apiErrorMessage(body, "Access request failed."));
       }
       if (mode === "forgot") {
         const body = (await response.json()) as { message: string };
@@ -3003,7 +3030,7 @@ function AccessScreen({
             {setupRequired && setupTokenRequired && <label>Deployment setup token<input required type="password" autoComplete="off" value={setupToken} onChange={(event) => setSetupToken(event.target.value)} placeholder="From the environment settings" /></label>}
             {mode === "register" && <label>Email address<input required type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" /></label>}
             {mode === "forgot" && <label>Recovery email<input required type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" /></label>}
-            {mode !== "forgot" && mode !== "reset" && <label>Username<input required minLength={3} autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} placeholder="Enter your username" /></label>}
+            {mode !== "forgot" && mode !== "reset" && <label>Username<input required minLength={3} pattern={creatingAccount ? "[A-Za-z0-9._\\-]+" : undefined} title={creatingAccount ? "Letters, numbers, periods, underscores, and hyphens" : undefined} autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} placeholder="Enter your username" /></label>}
             {mode !== "forgot" && <PasswordInput label={mode === "reset" ? "New password" : "Password"} minLength={creatingAccount || mode === "reset" ? 10 : undefined} autoComplete={creatingAccount || mode === "reset" ? "new-password" : "current-password"} value={password} onChange={setPassword} placeholder={creatingAccount || mode === "reset" ? "At least 10 characters" : "Enter your password"} />}
             {mode === "reset" && <PasswordInput label="Confirm new password" minLength={10} autoComplete="new-password" value={confirmPassword} onChange={setConfirmPassword} placeholder="Enter the new password again" />}
             {error && <p className="access-error" role="alert">{error}</p>}
@@ -3051,8 +3078,8 @@ function DashboardAccess() {
             body: JSON.stringify({ token: verifyToken }),
           });
           if (!response.ok) {
-            const body = (await response.json()) as { detail?: string };
-            throw new Error(body.detail ?? "Verification failed.");
+            const body = await response.json().catch(() => null);
+            throw new Error(apiErrorMessage(body, "Verification failed."));
           }
           setAccessNotice("Email address verified. You can now sign in.");
         } catch (reason) {
