@@ -44,17 +44,31 @@ try {
     Pop-Location
 }
 
-$env:SYSWATCH_DATABASE_PATH = $demoDatabase
-$env:SYSWATCH_EMAIL_OUTBOX_PATH = Join-Path $serverDirectory "data\demo-email-outbox.log"
-$env:SYSWATCH_BACKUP_DIRECTORY = Join-Path $serverDirectory "data\demo-backups"
-$env:SYSWATCH_PUBLIC_URL = "http://127.0.0.1:$Port"
-
-$server = Start-Process `
-    -FilePath $serverPython `
-    -ArgumentList "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "$Port" `
-    -WorkingDirectory $serverDirectory `
-    -WindowStyle Hidden `
-    -PassThru
+# The demo server needs these, but they must not stay in this PowerShell window:
+# a later start-syswatch.ps1 from the same window would otherwise run on demo.db.
+$demoEnvironment = @{
+    SYSWATCH_DATABASE_PATH = $demoDatabase
+    SYSWATCH_EMAIL_OUTBOX_PATH = Join-Path $serverDirectory "data\demo-email-outbox.log"
+    SYSWATCH_BACKUP_DIRECTORY = Join-Path $serverDirectory "data\demo-backups"
+    SYSWATCH_PUBLIC_URL = "http://127.0.0.1:$Port"
+}
+$savedEnvironment = @{}
+foreach ($name in $demoEnvironment.Keys) {
+    $savedEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, "Process")
+    [Environment]::SetEnvironmentVariable($name, $demoEnvironment[$name], "Process")
+}
+try {
+    $server = Start-Process `
+        -FilePath $serverPython `
+        -ArgumentList "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "$Port" `
+        -WorkingDirectory $serverDirectory `
+        -WindowStyle Hidden `
+        -PassThru
+} finally {
+    foreach ($name in $savedEnvironment.Keys) {
+        [Environment]::SetEnvironmentVariable($name, $savedEnvironment[$name], "Process")
+    }
+}
 
 # Wait until the server answers so the browser never sees "could not start".
 $ready = $false
