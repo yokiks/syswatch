@@ -775,6 +775,10 @@ No command is required for ordinary use. Run the browser check directly in the d
 
 Server/web `0.35.0` recommends Windows monitor `0.23.0`. Existing `0.22.0` installations remain supported and continue reporting, but **Agent setup** shows an update is available. Download and rerun the installer to update; an existing valid registration is reused, so no new device code is required unless its key was revoked or the device was removed.
 
+## Windows monitor 0.24.0
+
+Monitor `0.24.0` can reconnect a computer after **Revoke key** or **Remove**: rerun the installer and, when the saved connection is rejected, it asks for a new device code. Agent setup recommends `0.24.0`; `0.23.0` and older supported versions keep reporting and show an update is available. In the cloud, the download comes from `SYSWATCH_AGENT_DOWNLOAD_URL` (see CLOUD_DEPLOYMENT.md).
+
 ## Sprint 36 retention and backup controls check
 
 - [x] Platform Admin shows the database backend, file size, retained telemetry, policy, cleanup eligibility, and recent backups.

@@ -21,7 +21,7 @@ def _sample(moment: datetime, cpu: float) -> dict:
         "uptime_seconds": 3600,
         "os_name": "Windows",
         "os_version": "11",
-        "agent_version": "0.23.0",
+        "agent_version": "0.24.0",
     }
 
 

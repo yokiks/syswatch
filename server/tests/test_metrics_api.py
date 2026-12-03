@@ -215,7 +215,7 @@ def test_registered_agent_can_submit_and_appear_in_machine_list(tmp_path: Path) 
     release_body = release.json()
     assert isinstance(release_body.pop("download_available"), bool)
     assert release_body == {
-        "recommended_version": "0.23.0",
+        "recommended_version": "0.24.0",
         "minimum_supported_version": "0.4.0",
         "download_url": "/api/v1/downloads/agent/windows",
         "automatic_updates": False,
@@ -231,8 +231,9 @@ def test_agent_version_classification_is_semantic_and_conservative() -> None:
     assert classify_agent_version("0.4.0") == "update_available"
     assert classify_agent_version("0.21.9") == "update_available"
     assert classify_agent_version("0.22.0") == "update_available"
-    assert classify_agent_version("0.23.0") == "current"
-    assert classify_agent_version("v0.23.0-beta.1") == "current"
+    assert classify_agent_version("0.23.0") == "update_available"
+    assert classify_agent_version("0.24.0") == "current"
+    assert classify_agent_version("v0.24.0-beta.1") == "current"
 
 
 def test_owner_can_rename_and_remove_machine_with_telemetry(tmp_path: Path) -> None:
