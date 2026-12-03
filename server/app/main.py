@@ -1582,7 +1582,8 @@ def machine_daily_summary(
         recommendation = "Review the Reliability events section. Repeated crashes or storage warnings deserve closer investigation."
     elif high_peaks:
         recap_status = "review"
-        headline = f"{' and '.join(high_peaks).capitalize()} reached a high point"
+        peaks = " and ".join(high_peaks)
+        headline = f"{peaks[:1].upper()}{peaks[1:]} reached a high point"
         summary = f"At least one saved reading crossed 90% during the last {period}. A brief peak alone does not prove a sustained problem."
         recommendation = "Compare the history chart and alert timeline to see whether the high reading continued before taking action."
     elif coverage.coverage_percent < 50:

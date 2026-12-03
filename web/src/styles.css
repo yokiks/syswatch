@@ -5416,3 +5416,45 @@ button.alert-stat:focus-visible { outline: 2px solid #2b7fa8; outline-offset: 2p
   .alert-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .report-preview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* ---- Overview: needs your attention ---- */
+.attention-panel { border-left: 4px solid #dda53b; }
+.attention-panel.clear { border-left-color: #3fa57c; }
+.attention-panel.clear .panel-heading { margin-bottom: 4px; }
+.attention-clear { margin: 0; color: #4f6e7b; font-size: 0.68rem; line-height: 1.5; }
+.attention-list { display: flex; flex-direction: column; gap: 0; margin: 0; padding: 0; list-style: none; }
+.attention-list li { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; align-items: start; gap: 12px; padding: 11px 0; border-top: 1px solid #edf1f2; }
+.attention-list li:first-child { border-top: 0; padding-top: 2px; }
+.attention-dot { width: 10px; height: 10px; margin-top: 4px; border-radius: 50%; background: #dda53b; }
+.attention-list li.critical .attention-dot { background: #cd5263; }
+.attention-list strong { display: block; color: #173d53; font-size: 0.76rem; }
+.attention-list small { display: block; margin-top: 2px; color: #7b8f96; font-size: 0.6rem; }
+.attention-list p { margin: 5px 0 0; color: #4f6e7b; font-size: 0.62rem; line-height: 1.45; }
+.attention-list li.attention-more { display: block; padding-bottom: 0; font-size: 0.64rem; font-weight: 750; }
+.attention-list li.attention-more a { color: #0782aa; }
+.fleet-heading-meta { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
+a.table-action-button { text-decoration: none; }
+
+/* ---- Overview: selected computer meters ---- */
+.health-meters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 16px; }
+.health-meter { padding: 12px 14px; border: 1px solid #e2eaed; border-radius: 10px; background: #f9fbfc; }
+.health-meter > div { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.health-meter > div span { color: #4f6e7b; font-size: 0.64rem; font-weight: 800; }
+.health-meter > div strong { color: #173d53; font-size: 1.3rem; letter-spacing: -0.04em; }
+.health-meter-track { display: block; height: 7px; margin: 8px 0 7px; border-radius: 999px; background: #e7eef1; overflow: hidden; }
+.health-meter-track i { display: block; height: 100%; border-radius: 999px; background: #3fa57c; }
+.health-meter.attention .health-meter-track i { background: #dda53b; }
+.health-meter.critical .health-meter-track i { background: #cd5263; }
+.health-meter small { color: #7b8f96; font-size: 0.58rem; }
+.health-meter.attention small, .health-meter.critical small { color: #895f18; font-weight: 700; }
+.device-health-panel .health-meters + .device-health-insights { margin-top: 12px; }
+
+@media (max-width: 900px) {
+  .health-meters { grid-template-columns: 1fr; }
+}
+
+/* Connected computers (Agent setup): fit the panel; the manage buttons wrap instead of scrolling. */
+.machines-panel .machine-table { min-width: 640px; }
+.machines-panel .machine-table td:last-child { width: 1%; min-width: 190px; }
+.machines-panel .machine-table th,
+.machines-panel .machine-table td:not(:first-child):not(:last-child) { white-space: nowrap; }

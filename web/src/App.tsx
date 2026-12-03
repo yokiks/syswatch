@@ -333,7 +333,7 @@ type DashboardPage = keyof typeof dashboardPages;
 // Hashes that point inside a page rather than naming one.
 const hashAliases: Record<string, DashboardPage> = {
   "getting-started": "overview",
-  machines: "overview",
+  machines: "setup",
   services: "platform-admin",
 };
 
@@ -1449,6 +1449,21 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
   const visibleAlerts = filteredAlerts.slice(0, visibleAlertCount);
   const selectedMachineAlerts = unresolvedAlerts.filter((alert) => alert.machine_id === selectedMachine?.machine_id);
   const deviceHealth = assessDeviceHealth(sample, selectedMachine?.status, servicesConnected, selectedMachineAlerts.length);
+  const machineName = (machineId: string) => {
+    const machine = machines.find((item) => item.machine_id === machineId);
+    return machine ? machine.display_name ?? machine.hostname : "Removed computer";
+  };
+  // Overview "Needs your attention": open alerts across every computer, critical and newest first.
+  const attentionAlerts = [...unresolvedAlerts].sort((left, right) =>
+    (left.severity === "critical" ? 0 : 1) - (right.severity === "critical" ? 0 : 1)
+    || new Date(right.opened_at).getTime() - new Date(left.opened_at).getTime());
+  const insightLevel = (metric: string) => deviceHealth.insights.find((insight) => insight.metric === metric)?.level ?? "healthy";
+  const healthMeters = sample ? [
+    { name: "CPU", percent: sample.cpu_percent, detail: "of the processor in use", level: insightLevel("CPU") },
+    { name: "Memory", percent: sample.ram_percent, detail: `${formatBytes(sample.ram_used_bytes)} of ${formatBytes(sample.ram_total_bytes)}`, level: insightLevel("Memory") },
+    { name: "System drive", percent: sample.disk_percent, detail: `${formatBytes(Math.max(0, sample.disk_total_bytes - sample.disk_used_bytes))} free`, level: insightLevel("Storage") },
+  ] : [];
+  const problemInsights = deviceHealth.insights.filter((insight) => insight.level !== "healthy");
   const topCpuProcesses = [...(sample?.top_processes ?? [])].sort((left, right) => right.cpu_percent - left.cpu_percent).slice(0, 5);
   const topMemoryProcesses = [...(sample?.top_processes ?? [])].sort((left, right) => right.memory_bytes - left.memory_bytes).slice(0, 5);
   const visibleDrives: DriveMetric[] = sample?.drives.length ? sample.drives : sample ? [{ mountpoint: "System drive", total_bytes: sample.disk_total_bytes, used_bytes: sample.disk_used_bytes, percent: sample.disk_percent }] : [];
@@ -2047,20 +2062,40 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
           {showPage("overview") && <>
           <section className="dashboard-heading" id="overview">
             <div>
-              <p className="eyebrow">System monitoring dashboard</p>
               <h1>System overview</h1>
-              <p>Real Windows telemetry translated into clear health explanations and recommended actions.</p>
+              <p>{machines.length === 0 ? "Connect a Windows computer to start monitoring." : machines.length === 1 ? `Watching ${machines[0].display_name ?? machines[0].hostname}. Readings arrive every 30 seconds.` : `Watching ${machines.length} computers. ${onlineMachines} online right now.`}</p>
             </div>
-            <span className={`health-pill ${deviceHealth.level}`}>
+            {machines.length > 1 ? <span className={`health-pill ${fleetCounts.attention || fleetCounts.offline ? "attention" : "healthy"}`}>
+              <span />{fleetCounts.healthy} of {machines.length} healthy
+            </span> : <span className={`health-pill ${deviceHealth.level}`}>
               <span />{deviceHealth.label}
-            </span>
+            </span>}
           </section>
           </>}
+
+          {showPage("overview") && machines.length > 0 && <section className={`panel attention-panel ${attentionAlerts.length ? "has-items" : "clear"}`} aria-labelledby="attention-title">
+            <div className="panel-heading">
+              <div><h2 id="attention-title">{attentionAlerts.length ? "Needs your attention" : "Nothing needs your attention"}</h2></div>
+              {attentionAlerts.length > 0 && <a className="table-action-button" href="#alerts">All alerts</a>}
+            </div>
+            {attentionAlerts.length ? <ul className="attention-list">
+              {attentionAlerts.slice(0, 4).map((alert) => <li className={alert.severity} key={alert.id}>
+                <span className="attention-dot" aria-hidden="true" />
+                <div>
+                  <strong>{alert.rule_name}</strong>
+                  <small>{machineName(alert.machine_id)} · {alert.status === "acknowledged" ? "acknowledged" : alert.severity} · opened {formatRelativeTime(alert.opened_at)}</small>
+                  <p>{explainAlert(alert.metric).action}</p>
+                </div>
+                <button type="button" className="table-action-button" onClick={() => { setSelectedMachineId(alert.machine_id); setAlertStatusFilter("all"); setAlertMachineFilter(alert.machine_id); window.location.hash = "alerts"; }}>View</button>
+              </li>)}
+              {attentionAlerts.length > 4 && <li className="attention-more"><a href="#alerts">{attentionAlerts.length - 4} more open alert{attentionAlerts.length - 4 === 1 ? "" : "s"}</a></li>}
+            </ul> : <p className="attention-clear">No open alerts on any computer. SysWatch keeps checking and will list problems here, and email you if email alerts are on.</p>}
+          </section>}
 
           {showPage("overview") && machines.length > 1 && <section className="panel fleet-panel" aria-labelledby="fleet-title">
             <div className="panel-heading">
               <div><span className="panel-kicker">At a glance</span><h2 id="fleet-title">All computers</h2></div>
-              <span className="panel-meta">{fleetCounts.healthy} healthy · {fleetCounts.attention} {fleetCounts.attention === 1 ? "needs" : "need"} attention · {fleetCounts.offline} offline</span>
+              <span className="fleet-heading-meta"><span className="panel-meta">{fleetCounts.healthy} healthy · {fleetCounts.attention} {fleetCounts.attention === 1 ? "needs" : "need"} attention · {fleetCounts.offline} offline</span><a className="table-action-button" href="#machines">Manage computers</a></span>
             </div>
             <div className="fleet-grid">
               {fleet.map(({ machine, health, openAlerts }) => (
@@ -2110,26 +2145,6 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
           </>}
 
           {showPage("overview") && <>
-          <section className="summary-grid three-up" aria-label="System summary">
-            <article className="summary-card">
-              <span className="summary-label">CPU utilization</span>
-              <strong>{sample ? `${sample.cpu_percent.toFixed(1)}%` : "--"}</strong>
-              <small>Latest collected sample</small>
-            </article>
-            <article className="summary-card">
-              <span className="summary-label">Memory utilization</span>
-              <strong>{sample ? `${sample.ram_percent.toFixed(1)}%` : "--"}</strong>
-              <small>{sample ? `${formatBytes(sample.ram_used_bytes)} of ${formatBytes(sample.ram_total_bytes)}` : "Waiting for agent"}</small>
-            </article>
-            <article className="summary-card">
-              <span className="summary-label">Last report</span>
-              <strong className="compact-value">{sample ? formatRelativeTime(sample.captured_at) : "--"}</strong>
-              <small>{sample ? formatCapturedAt(sample.captured_at) : "No sample received"}</small>
-            </article>
-          </section>
-          </>}
-
-          {showPage("overview") && <>
           <section className={`panel device-health-panel ${deviceHealth.level}`} aria-labelledby="device-health-title">
             <div className="device-health-overview">
               <div className="device-health-score" aria-label={deviceHealth.score === null ? "Computer health score unavailable" : `Computer health score ${deviceHealth.score} out of 100`}>
@@ -2137,14 +2152,21 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
                 <small>{deviceHealth.score === null ? "No score" : "out of 100"}</small>
               </div>
               <div>
-                <span className="panel-kicker">Actual Windows monitor data</span>
+                <span className="panel-kicker">{selectedMachine ? selectedMachine.display_name ?? selectedMachine.hostname : "This computer"}</span>
                 <h2 id="device-health-title">{deviceHealth.label}</h2>
                 <p>{deviceHealth.summary}</p>
-                <small>{selectedMachine ? `${selectedMachine.display_name ?? selectedMachine.hostname} · ${onlineMachines}/${machines.length} connected` : "Install and connect the Windows monitor to begin."}</small>
+                <small>{sample ? `Last reading ${formatRelativeTime(sample.captured_at)} (${formatCapturedAt(sample.captured_at)})` : "Install and connect the Windows monitor to begin."}</small>
               </div>
             </div>
-            {deviceHealth.insights.length > 0 && <div className="device-health-insights">
-              {deviceHealth.insights.map((insight) => <article className={insight.level} key={insight.metric}>
+            {healthMeters.length > 0 && <div className="health-meters">
+              {healthMeters.map((meter) => <div className={`health-meter ${meter.level}`} key={meter.name}>
+                <div><span>{meter.name}</span><strong>{meter.percent.toFixed(0)}%</strong></div>
+                <span className="health-meter-track"><i style={{ width: `${Math.min(100, meter.percent)}%` }} /></span>
+                <small>{meter.level === "healthy" ? "Normal" : meter.level === "attention" ? "Review" : "Act now"} · {meter.detail}</small>
+              </div>)}
+            </div>}
+            {problemInsights.length > 0 && <div className="device-health-insights">
+              {problemInsights.map((insight) => <article className={insight.level} key={insight.metric}>
                 <div><span>{insight.metric}</span><i>{insight.level === "healthy" ? "Normal" : insight.level === "attention" ? "Review" : "Act now"}</i></div>
                 <h3>{insight.title}</h3>
                 <p>{insight.explanation}</p>
@@ -2461,37 +2483,6 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
           </section>
           </>}
 
-          {showPage("overview") && <>
-          <section className="panel machines-panel" id="machines" aria-labelledby="machines-title">
-            <div className="panel-heading">
-              <div><span className="panel-kicker">Registered agents</span><h2 id="machines-title">Machines</h2></div>
-              <span className="panel-meta">Offline after 90 seconds without a report</span>
-            </div>
-            {machines.length ? (
-              <div className="machine-table-wrap">
-                <table className="machine-table">
-                  <thead><tr><th>Machine</th><th>Status</th><th>CPU</th><th>Memory</th><th>Last seen</th><th>Manage</th></tr></thead>
-                  <tbody>
-                    {machines.map((machine) => (
-                      <tr key={machine.machine_id} className={machine.machine_id === selectedMachineId ? "selected" : ""}>
-                        <td>{editingMachineId === machine.machine_id ? <div className="machine-rename-control"><input autoFocus maxLength={80} value={machineNameDraft} onChange={(event) => setMachineNameDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void saveMachineName(machine); if (event.key === "Escape") setEditingMachineId(null); }} aria-label={`New name for ${machine.hostname}`} /><div><button type="button" disabled={machineSaving} onClick={() => void saveMachineName(machine)}>Save</button><button type="button" disabled={machineSaving} onClick={() => setEditingMachineId(null)}>Cancel</button></div></div> : <button className="machine-name-button" type="button" onClick={() => setSelectedMachineId(machine.machine_id)}><strong>{machine.display_name ?? machine.hostname}</strong><span>{machine.hostname}</span></button>}</td>
-                        <td><span className={`machine-status ${machine.status}`}><i />{machine.status}</span></td>
-                        <td>{machine.cpu_percent === null ? "--" : `${machine.cpu_percent.toFixed(1)}%`}</td>
-                        <td>{machine.ram_percent === null ? "--" : `${machine.ram_percent.toFixed(1)}%`}</td>
-                        <td>{formatRelativeTime(machine.last_seen_at)}</td>
-                        <td><div className="machine-actions"><button className="table-action-button" type="button" onClick={() => beginMachineRename(machine)}>Rename</button><button className="table-action-button" type="button" onClick={() => void revokeMachine(machine)}>Revoke key</button><button className="table-action-button warning" type="button" onClick={() => void clearMachineHistory(machine)}>Clear data</button><button className="table-action-button danger" type="button" onClick={() => void removeMachine(machine)}>Remove</button></div></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              <div className="empty-panel"><strong>No registered machines</strong><span>Start an agent once to register this computer.</span></div>
-            )}
-            {machineNotice && <p className="machine-management-notice" role="status">{machineNotice}</p>}
-          </section>
-          </>}
-
           {showPage("alerts") && <>
           <section className="alerts-grid" id="alerts">
             <article className="panel alerts-panel">
@@ -2648,6 +2639,37 @@ function Dashboard({ user, onLogout, onUserUpdated }: { user: HumanUser; onLogou
               <p className="setup-note">The dashboard checks automatically. Once connected, monitoring starts in the background whenever that User signs in to Windows.</p>
               <details className="manual-agent-setup"><summary>Developer/manual setup</summary><code>.\.venv\Scripts\syswatch-agent.exe --device-code CODE --once</code></details>
             </article>}
+          </section>
+          </>}
+
+          {showPage("setup") && <>
+          <section className="panel machines-panel" id="machines" aria-labelledby="machines-title">
+            <div className="panel-heading">
+              <div><span className="panel-kicker">Manage</span><h2 id="machines-title">Connected computers</h2></div>
+              <span className="panel-meta">Offline after 90 seconds without a report</span>
+            </div>
+            {machines.length ? (
+              <div className="machine-table-wrap">
+                <table className="machine-table">
+                  <thead><tr><th>Computer</th><th>Status</th><th>CPU</th><th>Memory</th><th>Last seen</th><th>Manage</th></tr></thead>
+                  <tbody>
+                    {machines.map((machine) => (
+                      <tr key={machine.machine_id} className={machine.machine_id === selectedMachineId ? "selected" : ""}>
+                        <td>{editingMachineId === machine.machine_id ? <div className="machine-rename-control"><input autoFocus maxLength={80} value={machineNameDraft} onChange={(event) => setMachineNameDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void saveMachineName(machine); if (event.key === "Escape") setEditingMachineId(null); }} aria-label={`New name for ${machine.hostname}`} /><div><button type="button" disabled={machineSaving} onClick={() => void saveMachineName(machine)}>Save</button><button type="button" disabled={machineSaving} onClick={() => setEditingMachineId(null)}>Cancel</button></div></div> : <button className="machine-name-button" type="button" onClick={() => setSelectedMachineId(machine.machine_id)}><strong>{machine.display_name ?? machine.hostname}</strong><span>{machine.hostname}</span></button>}</td>
+                        <td><span className={`machine-status ${machine.status}`}><i />{machine.status}</span></td>
+                        <td>{machine.cpu_percent === null ? "--" : `${machine.cpu_percent.toFixed(1)}%`}</td>
+                        <td>{machine.ram_percent === null ? "--" : `${machine.ram_percent.toFixed(1)}%`}</td>
+                        <td>{formatRelativeTime(machine.last_seen_at)}</td>
+                        <td><div className="machine-actions"><button className="table-action-button" type="button" onClick={() => beginMachineRename(machine)}>Rename</button><button className="table-action-button" type="button" onClick={() => void revokeMachine(machine)}>Revoke key</button><button className="table-action-button warning" type="button" onClick={() => void clearMachineHistory(machine)}>Clear data</button><button className="table-action-button danger" type="button" onClick={() => void removeMachine(machine)}>Remove</button></div></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div className="empty-panel"><strong>No connected computers yet</strong><span>Follow the steps above to connect the first one.</span></div>
+            )}
+            {machineNotice && <p className="machine-management-notice" role="status">{machineNotice}</p>}
           </section>
           </>}
 
